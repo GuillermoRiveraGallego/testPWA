@@ -53,6 +53,14 @@ export function createPwaOptions(base: string): Partial<VitePWAOptions> {
       cleanupOutdatedCaches: true,
       clientsClaim: true,
       skipWaiting: true,
+      // Supabase (API, Auth, Storage…) va SIEMPRE a la red: nunca se cachean datos del jugador
+      // ni sesiones. Tampoco se aplica el fallback de navegación a sus URLs.
+      runtimeCaching: [
+        {
+          urlPattern: ({ url }) => url.hostname.endsWith('.supabase.co'),
+          handler: 'NetworkOnly',
+        },
+      ],
     },
     devOptions: { enabled: false },
   };

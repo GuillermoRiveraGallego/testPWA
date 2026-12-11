@@ -6,10 +6,11 @@ client/public/draco
 dev-dist
 *.tsbuildinfo
 
-# Logs y entorno
+# Logs y entorno (.env.local contiene la configuración local; solo se versiona la plantilla)
 *.log
 .env
 .env.*
+!.env.example
 
 # Sistema / editor
 .DS_Store
