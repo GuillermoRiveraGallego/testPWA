@@ -28,9 +28,11 @@ const PROTECTED = new Set([
   'pnpm-lock.yaml',
   'README.md',
   'scripts',
+  'supabase',
   'tsconfig.app.json',
   'tsconfig.json',
   'tsconfig.node.json',
+  'tsconfig.test.json',
   'vite.config.ts',
 ]);
 

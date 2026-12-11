@@ -12,6 +12,7 @@ import {
   type Mesh,
   type Object3D,
 } from 'three';
+import type { PetMood } from '../game/pet/petTypes';
 
 /**
  * «Vida» de la mascota: combina los clips del GLB con capas procedurales.
@@ -30,7 +31,13 @@ import {
  * 2. Se lanzan los clips pendientes (parpadeo, orejas, alegría…), se actualiza el mixer y se
  *    guarda lo que ha escrito. `Respirar` es aditivo: se suma a cualquier otro clip.
  * 3. Capas procedurales: mirada (dedo/cursor o miradas espontáneas), cara de gusto al acariciar,
- *    saltito e inclinación del cuerpo, y la sombra.
+ *    ánimo (triste, cansada, alegre), saltito e inclinación del cuerpo, y la sombra.
+ *
+ * Ánimo (`setMood`, valores 0–1 calculados a partir de las necesidades):
+ * - Triste: clip `Triste` del GLB filtrado (boca, orejas y postura) con peso = tristeza; párpados
+ *   algo caídos y mirada baja.
+ * - Cansada: párpados pesados, orejas caídas, respiración y parpadeos más lentos, menos miradas.
+ * - Alegre: más movimiento de orejas y, de vez en cuando, un saltito espontáneo.
  */
 
 const CLIPS = {
@@ -58,6 +65,15 @@ const HOP_HEIGHT = 0.065;
 const HOP_SECONDS = 0.46;
 /** Inclinación máxima hacia la mano que acaricia (radianes). */
 const MAX_LEAN = 0.06;
+/** Ánimo: párpados caídos de cansancio y de tristeza (radianes). */
+const TIRED_LID_ANGLE = 0.95;
+const SAD_LID_ANGLE = 0.7;
+/** Orejas caídas de cansancio (radianes). */
+const TIRED_EAR_ANGLE = 0.16;
+/** Mirada hacia abajo de tristeza (radianes). */
+const SAD_PITCH = 0.14;
+/** Tiempo acariciando hasta pedir la recompensa al servidor (s). */
+const PETTED_AFTER_SECONDS = 0.9;
 
 const X_AXIS = new Vector3(1, 0, 0);
 const Z_AXIS = new Vector3(0, 0, 1);
@@ -86,6 +102,8 @@ export interface PetAnimatorOptions {
   size: { width: number; height: number };
   reducedMotion: boolean;
   onHeart?: (x: number, y: number) => void;
+  /** El jugador lleva un rato acariciándola (una vez por gesto). */
+  onPetted?: () => void;
 }
 
 interface Interaction {
@@ -159,6 +177,14 @@ export class PetAnimator {
   private interaction: Interaction | null = null;
   private petWeight = 0;
   private lastPetMoveAt = -Infinity;
+  private petSince = -1;
+  private pettedReported = false;
+
+  // Ánimo: objetivo (de las necesidades) y valor actual suavizado.
+  private moodTarget: PetMood = { sad: 0, tired: 0, cheer: 0 };
+  private readonly mood: PetMood = { sad: 0, tired: 0, cheer: 0 };
+  private sadAction?: AnimationAction;
+  private nextCheerAt = 0;
   private leanTarget = 0;
   private lean = 0;
 
@@ -203,6 +229,17 @@ export class PetAnimator {
       this.actions.breath.time = rand(0, breath.duration);
       this.actions.breath.play();
     }
+    const sad = clip('Triste');
+    if (sad) {
+      // Solo boca, orejas y postura: los párpados y la mirada se controlan por código.
+      const tracks = sad.tracks.filter((track) => !/^(Parpado|Iris)/.test(track.name));
+      this.sadAction = this.mixer.clipAction(
+        new AnimationClip('Triste_cara', sad.duration, tracks),
+      );
+      this.sadAction.setLoop(LoopOnce, 1);
+      this.sadAction.clampWhenFinished = true;
+      this.sadAction.setEffectiveWeight(0).play();
+    }
     for (const key of ['blink', 'lookAround', 'happy', 'ears'] as const) {
       const found = clip(CLIPS[key]);
       if (!found) continue;
@@ -223,7 +260,14 @@ export class PetAnimator {
     this.nextGlanceAt = now + rand(1.5, 3);
     this.nextEarsAt = now + rand(5, 10);
     this.nextLookAroundAt = now + rand(20, 30);
+    this.nextCheerAt = now + rand(20, 40);
     this.lastInteractionAt = now;
+  }
+
+  /** Ánimo según las necesidades (0–1). Los cambios se aplican de forma gradual. */
+  setMood(mood: PetMood) {
+    const clamp = (value: number) => Math.min(1, Math.max(0, Number.isFinite(value) ? value : 0));
+    this.moodTarget = { sad: clamp(mood.sad), tired: clamp(mood.tired), cheer: clamp(mood.cheer) };
   }
 
   /** Hay movimiento rápido en curso: conviene dibujar a 60 FPS (si no, basta con 30). */
@@ -322,12 +366,13 @@ export class PetAnimator {
     const now = performance.now() / 1000;
 
     this.restoreMixed();
+    this.updateMood(dt);
     this.runBehaviours(now);
     this.mixer.update(dt);
     this.saveMixed();
     this.updatePetScreen(camera, viewport);
     this.applyGaze(now, dt, camera, viewport);
-    this.applyPetting(now, dt);
+    this.applyExpression(now, dt);
     this.applyMotion(now, dt);
   }
 
@@ -372,14 +417,26 @@ export class PetAnimator {
     return action;
   }
 
+  /** Ánimo suavizado (tarda unos segundos en cambiar) y su efecto en los clips. */
+  private updateMood(dt: number) {
+    const mood = this.mood;
+    mood.sad = damp(mood.sad, this.moodTarget.sad, 0.8, dt);
+    mood.tired = damp(mood.tired, this.moodTarget.tired, 0.8, dt);
+    mood.cheer = damp(mood.cheer, this.moodTarget.cheer, 0.8, dt);
+    this.sadAction?.setEffectiveWeight(mood.sad);
+    if (this.actions.breath) this.actions.breath.timeScale = 1 - 0.35 * mood.tired;
+    if (this.actions.blink) this.actions.blink.timeScale = 1 - 0.4 * mood.tired;
+  }
+
   private runBehaviours(now: number) {
     const { reducedMotion } = this.options;
     const following = now - this.lastPointerAt < FOLLOW_SECONDS;
+    const { sad, tired, cheer } = this.mood;
 
     // Parpadeo natural a intervalos aleatorios (a veces doble).
     if (now >= this.nextBlinkAt) {
       this.play('blink');
-      this.nextBlinkAt = now + rand(2.4, 6.2);
+      this.nextBlinkAt = now + rand(2.4, 6.2) * (1 + 0.6 * tired);
       if (Math.random() < 0.18) this.secondBlinkAt = now + 0.34;
     } else if (this.secondBlinkAt > 0 && now >= this.secondBlinkAt) {
       this.secondBlinkAt = -1;
@@ -425,7 +482,21 @@ export class PetAnimator {
     // Movimiento de orejas espontáneo.
     if (now >= this.nextEarsAt) {
       if (!this.happyActive && this.petWeight < 0.1) this.play('ears');
-      this.nextEarsAt = now + rand(7, 15);
+      this.nextEarsAt = now + rand(7, 15) * (1 - 0.4 * cheer) * (1 + 0.8 * tired);
+    }
+
+    // Alegre (todas las necesidades altas): de vez en cuando, un saltito espontáneo.
+    if (
+      !reducedMotion &&
+      cheer > 0.5 &&
+      !following &&
+      !this.happyActive &&
+      this.petWeight < 0.1 &&
+      now - this.lastInteractionAt > 8 &&
+      now >= this.nextCheerAt
+    ) {
+      this.pendingHappy = true;
+      this.nextCheerAt = now + rand(30, 60);
     }
 
     if (reducedMotion || following || this.petWeight > 0.1) {
@@ -436,12 +507,14 @@ export class PetAnimator {
     // Miradas espontáneas cuando nadie interactúa.
     if (now >= this.nextGlanceAt && this.lookAroundUntil < now) {
       const toCenter = Math.random() < 0.4;
+      // Triste o cansada: miradas más cortas y menos frecuentes.
+      const amplitude = 1 - 0.35 * sad - 0.25 * tired;
       this.saccade(
         now,
-        toCenter ? rand(-0.1, 0.1) : rand(-0.75, 0.75),
-        toCenter ? rand(-0.1, 0.1) : rand(-0.55, 0.6),
+        (toCenter ? rand(-0.1, 0.1) : rand(-0.75, 0.75)) * amplitude,
+        (toCenter ? rand(-0.1, 0.1) : rand(-0.55, 0.6)) * amplitude,
       );
-      this.nextGlanceAt = now + rand(1.3, 3.8);
+      this.nextGlanceAt = now + rand(1.3, 3.8) * (1 + 1.2 * tired + 0.6 * sad);
     }
 
     // De vez en cuando, tras un rato sin tocarla, mira alrededor (clip del GLB).
@@ -532,7 +605,9 @@ export class PetAnimator {
     this.pitch = damp(this.pitch, this.targetPitch, rate, dt);
     this.gazeBlend = damp(this.gazeBlend, this.lookAroundUntil > 0 ? 0 : 1, 6, dt);
 
-    this.gazeQuat.setFromEuler(this.gazeEuler.set(this.pitch, this.yaw, 0, 'YXZ'));
+    // Triste o cansada: la mirada en reposo se queda algo baja.
+    const moodPitch = following ? 0 : SAD_PITCH * this.mood.sad + 0.05 * this.mood.tired;
+    this.gazeQuat.setFromEuler(this.gazeEuler.set(this.pitch + moodPitch, this.yaw, 0, 'YXZ'));
     this.irises.forEach((iris, index) => {
       // Desplazamiento de la mirada en el espacio del ojo, aplicado sobre la orientación de reposo.
       this.tmpQuat.copy(this.gazeQuat).multiply(this.rest[index].quaternion);
@@ -540,30 +615,55 @@ export class PetAnimator {
     });
   }
 
-  private applyPetting(now: number, dt: number) {
-    const petting = this.interaction?.petting === true && now - this.lastPetMoveAt < 0.5;
+  /** Caricias y ánimo: párpados, boca y orejas (sin anular un parpadeo en curso). */
+  private applyExpression(now: number, dt: number) {
+    const gesture = this.interaction?.petting === true;
+    const petting = gesture && now - this.lastPetMoveAt < 0.5;
     this.petWeight = damp(this.petWeight, petting ? 1 : 0, petting ? 7 : 3.5, dt);
     this.leanTarget = petting ? this.leanTarget : 0;
-    const weight = this.petWeight;
-    if (weight < 0.001) return;
 
-    // Ojos entornados de gusto (sin anular un parpadeo en curso).
-    for (const lid of this.lids) {
-      const current = 2 * Math.atan2(lid.quaternion.x, lid.quaternion.w);
-      lid.quaternion.setFromAxisAngle(X_AXIS, Math.max(current, weight * CONTENT_LID_ANGLE));
+    // Caricia sostenida: se avisa una vez por gesto para pedir la recompensa al servidor.
+    if (!gesture) {
+      this.petSince = -1;
+      this.pettedReported = false;
+    } else if (petting) {
+      if (this.petSince < 0) this.petSince = now;
+      if (!this.pettedReported && now - this.petSince >= PETTED_AFTER_SECONDS) {
+        this.pettedReported = true;
+        this.options.onPetted?.();
+      }
     }
-    // Boca contenta.
-    for (const { mesh, open } of this.mouth) {
-      const influences = mesh.morphTargetInfluences;
-      if (influences) influences[open] = Math.max(influences[open], weight * CONTENT_MOUTH);
+
+    const weight = this.petWeight;
+    const { sad, tired } = this.mood;
+
+    // Párpados: de gusto al acariciar, pesados de cansancio o caídos de tristeza.
+    const lidAngle = Math.max(
+      weight * CONTENT_LID_ANGLE,
+      tired * TIRED_LID_ANGLE,
+      sad * SAD_LID_ANGLE,
+    );
+    if (lidAngle > 0.001) {
+      for (const lid of this.lids) {
+        const current = 2 * Math.atan2(lid.quaternion.x, lid.quaternion.w);
+        lid.quaternion.setFromAxisAngle(X_AXIS, Math.max(current, lidAngle));
+      }
     }
-    // Orejas relajadas hacia fuera.
-    this.ears.forEach((ear, index) => {
-      const side = index === 0 ? -1 : 1;
-      ear.quaternion.multiply(
-        this.tmpQuat.setFromAxisAngle(Z_AXIS, side * weight * CONTENT_EAR_ANGLE),
-      );
-    });
+    // Boca contenta al acariciar.
+    if (weight > 0.001) {
+      for (const { mesh, open } of this.mouth) {
+        const influences = mesh.morphTargetInfluences;
+        if (influences) influences[open] = Math.max(influences[open], weight * CONTENT_MOUTH);
+      }
+    }
+    // Orejas hacia fuera: relajadas al acariciar o caídas de cansancio.
+    const earAngle = Math.max(weight * CONTENT_EAR_ANGLE, tired * TIRED_EAR_ANGLE);
+    if (earAngle > 0.001) {
+      this.ears.forEach((ear, index) => {
+        const side = index === 0 ? -1 : 1;
+        ear.quaternion.multiply(this.tmpQuat.setFromAxisAngle(Z_AXIS, side * earAngle));
+      });
+    }
   }
 
   private applyMotion(now: number, dt: number) {

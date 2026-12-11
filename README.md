@@ -32,7 +32,8 @@ Desde el móvil en la misma wifi: `http://<IP-del-PC>:5173/testPWA/`.
 | `pnpm lint`           | ESLint                                                              |
 | `pnpm format`         | Formatea con Prettier                                               |
 | `pnpm format:check`   | Comprueba el formato                                                |
-| `pnpm check`          | `typecheck` + `lint` + `format:check`                               |
+| `pnpm test`           | Pruebas de la lógica de la mascota (test runner de Node)            |
+| `pnpm check`          | `typecheck` + `lint` + `format:check` + `test`                      |
 | `pnpm icons`          | Regenera los iconos de la PWA a partir del PNG del personaje        |
 | `pnpm supabase:check` | Comprueba la conexión con Supabase usando `.env.local`              |
 
@@ -58,17 +59,23 @@ client/                          Código fuente de la app (raíz de Vite)
     components/hud/              Barra superior: nivel y experiencia, monedas, cuenta y necesidades
     components/nav/              Navegación inferior entre habitaciones
     components/icons/            Iconos del juego (SVG propios, estilo común)
-    game/                        Datos del juego: habitaciones (rooms.ts) y valores provisionales (placeholderStats.ts)
+    game/                        Datos del juego: habitaciones (rooms.ts) y presentación de las necesidades (needs.ts)
+    game/pet/                    Lógica de la mascota (sin React): estado, cálculos, copia local, proveedor y hooks
+    game/pet/__tests__/          Pruebas (`pnpm test`) con un servidor falso que replica el SQL
     rooms/                       Habitaciones en CSS/SVG: base común, colocación (roomLayout.ts) y una escena por habitación
     hooks/                       Hooks reutilizables (estado de conexión)
     scene/                       Escena 3D: Canvas, cámara con encuadre automático, iluminación y sombra
-    character/                   Personaje: carga/normalización del GLB, componente, animador (PetAnimator) y eventos
+    character/                   Personaje: carga/normalización del GLB, componente, animador (PetAnimator, con ánimo) y eventos
     config/app.ts                Nombre, colores y base path (compartido con vite.config.ts)
     config/pwa.ts                Manifest y service worker (vite-plugin-pwa)
     pwa/registerServiceWorker.ts Registro del SW y comprobación de actualizaciones
     styles/index.css             Tailwind y estilos base (sin scroll, zoom ni selección)
     services/supabase/           Backend: cliente de Supabase, configuración, tipos de la BD y comprobación de conexión
+    services/pets/petApi.ts      Llamadas RPC de la mascota
     utils/                       Detección de WebGL y bloqueo de gestos de zoom en iOS
+supabase/
+  migrations/                    Migraciones SQL (se aplican con la CLI de Supabase)
+  tests/pets_verify.sql          Verificación de la migración (dentro de una transacción con ROLLBACK)
 scripts/
   generate-icons.mjs             Genera los iconos desde el PNG del personaje
   copy-draco.mjs                 Copia el decodificador Draco de three a client/public/draco/
@@ -108,11 +115,13 @@ El GLB no tiene huesos: el rig son nodos con pivote (`Gatito`, `Oreja_D/I`, `Iri
 
 Cada fotograma se restaura lo que escribió el mixer en el fotograma anterior antes de aplicar las capas procedurales, así nunca se acumulan ni deforman el modelo. Con «Reducir movimiento» activado en el sistema no hay saltitos ni miradas espontáneas.
 
-Clips del GLB aún sin usar, reservados para cuando haya necesidades: `Comer`, `Triste`, `Sorpresa`, `Dormir`.
+**Ánimo** según las necesidades: triste (clip `Triste` del GLB filtrado a boca, orejas y postura, con párpados algo caídos y mirada baja), cansada (párpados pesados, orejas caídas, respiración y parpadeos más lentos) y alegre (más movimiento de orejas y algún saltito espontáneo).
+
+Clips del GLB aún sin usar, reservados para alimentos y descanso: `Comer`, `Sorpresa`, `Dormir`.
 
 ### Interfaz del juego
 
-- **Barra superior**: nivel y experiencia, monedas (el «+» lleva a la Tienda), cuenta y las cuatro necesidades (hambre, higiene, felicidad, energía) con anillos de progreso; una necesidad baja (< 30 %) late en rojo. **Valores provisionales** en `src/game/placeholderStats.ts`: todavía no hay lógica ni persistencia.
+- **Barra superior**: nombre de la mascota, nivel y experiencia, monedas (el «+» lleva a la Tienda), cuenta y las cuatro necesidades (hambre, higiene, felicidad, energía) con anillos de progreso que cambian suavemente; una necesidad baja (< 30 %) late en rojo. Datos reales de Supabase (ver «Mascota: persistencia y necesidades»).
 - **Navegación inferior**: Cocina, Baño, Juegos, Dormitorio y Tienda, cada una con su color; el botón activo se eleva y se rellena.
 - **Habitaciones** (`src/rooms/`): solo CSS y SVG propios, sin imágenes externas. Pared con papel pintado, suelo en perspectiva, muebles y un detalle animado (vapor, burbujas, estrellas, destellos). Al cambiar, la nueva aparece con un fundido; nunca hay más de dos montadas.
 
@@ -127,7 +136,7 @@ Clips del GLB aún sin usar, reservados para cuando haya necesidades: `Comer`, `
 
 ## Supabase (backend)
 
-Supabase será el backend del juego (jugadores, mascotas, progreso, monedas, inventario…), sin servidor propio. De momento hay **autenticación con correo y contraseña** (ver sección siguiente) y **todavía no hay tablas**.
+Supabase será el backend del juego (jugadores, mascotas, progreso, monedas, inventario…), sin servidor propio. De momento hay **autenticación con correo y contraseña** y la **mascota de cada jugador** con sus necesidades (ver secciones siguientes).
 
 ### Configuración
 
@@ -153,7 +162,7 @@ const supabase = getSupabase(); // cliente único, creado la primera vez que se 
 - `client/src/services/supabase/keys.ts`: valida URL y clave (también la usan `vite.config.ts` y el script de comprobación).
 - `env.ts`: lee las variables de entorno.
 - `client.ts`: cliente único tipado con `Database`. supabase-js guarda la sesión en `localStorage` (clave `testpwa-auth`) y renueva los tokens solo.
-- `database.types.ts`: tipos de la base de datos. Cuando haya tablas, se regeneran con:
+- `database.types.ts`: tipos de la base de datos (tabla `pets` y sus RPC), con el formato de la CLI. Se pueden regenerar con:
   ```bash
   pnpm dlx supabase gen types typescript --project-id wloyjhrurbidsxfvkxjp > client/src/services/supabase/database.types.ts
   ```
@@ -230,6 +239,72 @@ Debe mostrar `"mailer_autoconfirm": true` (= «Confirm email» desactivado). Si 
 
 - **iPhone**: la app instalada en la pantalla de inicio tiene **su propio almacenamiento**, separado de Safari: hay que entrar una vez dentro de la app instalada (aunque ya se haya hecho en Safari).
 - **Android**: la app instalada comparte almacenamiento con Chrome.
+
+## Mascota: persistencia y necesidades
+
+Cada jugador tiene **una mascota** guardada en Supabase. El servidor es la única fuente de verdad: el cliente nunca envía estadísticas, monedas, experiencia ni horas.
+
+### Base de datos (`supabase/migrations/20261211150000_pets.sql`)
+
+- **`public.pets`**: una fila por jugador (`user_id` único, relacionado con `auth.users`, se borra con él). Restricciones en la base de datos: necesidades entre 0 y 100, nivel ≥ 1, experiencia y monedas ≥ 0, peso entre 0 y 100, nombre de 1 a 20 caracteres sin espacios sobrantes ni caracteres de control.
+- **RLS**: cada jugador solo puede **leer** su propia fila. Nadie puede insertar, modificar ni borrar directamente; solo a través de las funciones.
+- **RPC** (`security definer`, `search_path` vacío, solo para jugadores identificados):
+
+  | Función                 | Qué hace                                                                                     |
+  | ----------------------- | -------------------------------------------------------------------------------------------- |
+  | `get_my_pet()`          | Devuelve la mascota con sus necesidades al momento actual (o `null`). No escribe nada.       |
+  | `create_my_pet(p_name)` | Crea la mascota con los valores iniciales. Idempotente: si ya existe, devuelve la existente. |
+  | `pet_my_pet()`          | Caricia: +felicidad si ha pasado el tiempo de espera (bajo bloqueo de fila).                 |
+
+- **`private.game_settings`** (no expuesta por la API): **equilibrio del juego en un solo sitio**. Para cambiarlo, por ejemplo:
+
+  ```sql
+  update private.game_settings set hunger_decay_per_hour = 5, pet_cooldown_seconds = 300;
+  ```
+
+  | Ajuste                          | Valor inicial                                                                           |
+  | ------------------------------- | --------------------------------------------------------------------------------------- |
+  | Mascota nueva                   | hambre, higiene, felicidad y energía 100 · nivel 1 · experiencia 0 · 100 monedas · 5 kg |
+  | Hambre                          | −4 por hora (de 100 a 0 en 25 h; aviso de «baja» a las 17,5 h)                          |
+  | Higiene                         | −3 por hora (de 100 a 0 en ~33 h)                                                       |
+  | Felicidad                       | −2,5 por hora (de 100 a 0 en 40 h)                                                      |
+  | Energía                         | −3,5 por hora (de 100 a 0 en ~29 h)                                                     |
+  | Caricia                         | +5 de felicidad, como mucho una vez cada 10 minutos                                     |
+  | Experiencia para subir de nivel | nivel × 100                                                                             |
+
+### Deterioro sin procesos en segundo plano
+
+- Las necesidades bajan **en línea recta** desde la última vez que se guardaron (`last_stats_update_at`) y se recortan a [0, 100]. La mascota no muere: se queda en 0.
+- **Hora del servidor** (`now()`): cambiar la hora del móvil no afecta.
+- Leer no escribe (calcula); las acciones consolidan el deterioro bajo `select … for update`. Como el deterioro lineal aplicado por tramos da lo mismo que aplicado de una vez, **nunca se aplica dos veces**, aunque haya varias pestañas o dispositivos.
+- Cada cambio sube `revision`: el cliente descarta respuestas antiguas que lleguen tarde.
+
+### Cliente (`client/src/game/pet/`)
+
+- **`PetStore`** (sin React): estado de la mascota, sincronización y copia local. **`petMath`**: la misma fórmula del servidor, con las velocidades que envía el servidor, para que los indicadores bajen en pantalla entre sincronizaciones (se recalculan cada 15 s, sin peticiones).
+- **Peticiones**: al arrancar, al recuperar la conexión, al volver a primer plano si los datos tienen más de 1 minuto y cada 5 minutos con la app abierta. Las caricias solo llaman al servidor si, según el último dato, ya ha pasado el tiempo de espera.
+- **Reloj**: en la misma sesión se mide el tiempo con el reloj monotónico (`performance.now()`), al que no le afecta la hora del dispositivo. Mover la hora del móvil nunca da ventaja (las necesidades solo bajan) y en cuanto hay conexión manda el servidor.
+- **Sin conexión**: copia local por jugador (`localStorage`, clave `mysterpou:pet:v1:<user_id>`), solo para mostrar. Nunca se envía al servidor y la sustituye cualquier respuesta del servidor. Sin conexión no hay recompensas.
+- **Primera entrada**: si el servidor dice que no hay mascota, pantalla para elegir nombre (`PetNamingScreen`). Las siguientes veces entra directamente.
+- **Ánimo** (`moodFromNeeds`): felicidad < 40 → triste; energía < 35 → cansada; todas las necesidades ≥ 70 → alegre. Se lo pasa a la escena 3D (`PetMoodSync`).
+- **Acariciar** ~1 s pide la recompensa (`pet_my_pet`); el «+5» aparece sobre la felicidad cuando el servidor la confirma.
+
+### Migraciones con la CLI de Supabase
+
+El proyecto está vinculado con la CLI (`supabase/.temp`, no se versiona):
+
+```bash
+npx supabase migration list --remote            # historial
+npx supabase db push --remote --dry-run          # qué se aplicaría
+npx supabase db push --remote                    # aplicar
+npx supabase db query --remote --yes --file supabase/tests/pets_verify.sql   # verificar (no guarda nada)
+npx supabase db advisors --remote                # avisos de seguridad y rendimiento
+```
+
+### Pruebas
+
+- `pnpm test`: lógica del cliente (creación, persistencia, aislamiento de la copia local, deterioro, límites, reconexión, reloj manipulado, acciones simultáneas desde dos dispositivos y respuestas desordenadas) contra un servidor falso con la misma semántica que el SQL.
+- `supabase/tests/pets_verify.sql`: reglas de la base de datos (creación idempotente, RLS, permisos, restricciones, deterioro, caricias), dentro de una transacción que se deshace.
 
 ## Despliegue (GitHub Pages · Deploy from a branch)
 

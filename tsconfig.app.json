@@ -19,5 +19,6 @@
     "allowImportingTsExtensions": true,
     "noEmit": true
   },
-  "include": ["client/src"]
+  "include": ["client/src"],
+  "exclude": ["client/src/**/__tests__"]
 }

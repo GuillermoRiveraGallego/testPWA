@@ -1,10 +1,7 @@
-import { memo, type CSSProperties } from 'react';
-import {
-  LOW_NEED_THRESHOLD,
-  PLACEHOLDER_NEEDS,
-  PLACEHOLDER_PROGRESS,
-  type Need,
-} from '../../game/placeholderStats';
+import { memo, useEffect, useState, type CSSProperties } from 'react';
+import { petEvents } from '../../character/petEvents';
+import { LOW_NEED_THRESHOLD, NEEDS, type NeedInfo } from '../../game/needs';
+import { usePetNeeds, usePetState } from '../../game/pet/usePet';
 import { AccountMenu } from '../AccountMenu';
 import { CoinIcon, PlusIcon, StarIcon } from '../icons/GameIcons';
 
@@ -14,12 +11,19 @@ const CARD =
 
 const numberFormat = new Intl.NumberFormat('es-ES');
 
-function LevelBadge({ level, xp, max }: { level: number; xp: number; max: number }) {
+interface LevelBadgeProps {
+  name: string;
+  level: number;
+  xp: number;
+  max: number;
+}
+
+function LevelBadge({ name, level, xp, max }: LevelBadgeProps) {
   const progress = Math.min(1, Math.max(0, xp / max));
   return (
     <div
       className="flex min-w-0 flex-1 items-center"
-      aria-label={`Nivel ${level}, ${xp} de ${max} puntos de experiencia`}
+      aria-label={`${name}: nivel ${level}, ${xp} de ${max} puntos de experiencia`}
     >
       <div className="relative z-10 grid size-12 shrink-0 place-items-center drop-shadow-[0_3px_0_rgba(200,130,0,0.45)]">
         <StarIcon className="absolute inset-0 size-12 text-amber-300" />
@@ -31,14 +35,16 @@ function LevelBadge({ level, xp, max }: { level: number; xp: number; max: number
         className={`-ml-4 flex h-10 min-w-0 flex-1 flex-col justify-center rounded-full pr-3 pl-5 ${CARD}`}
       >
         <div className="font-rounded flex items-baseline justify-between gap-2 text-[11px] leading-none font-extrabold">
-          <span className="truncate text-stone-700">Nivel {level}</span>
+          <span data-pet-name className="truncate text-[13px] text-stone-800">
+            {name}
+          </span>
           <span className="shrink-0 text-stone-400">
             {xp}/{max}
           </span>
         </div>
         <div className="mt-1 h-2.5 overflow-hidden rounded-full bg-lime-100">
           <div
-            className="h-full rounded-full bg-[linear-gradient(180deg,#B8F06A,#6BCB3D)] shadow-[inset_0_1px_0_rgba(255,255,255,0.6)]"
+            className="h-full rounded-full bg-[linear-gradient(180deg,#B8F06A,#6BCB3D)] shadow-[inset_0_1px_0_rgba(255,255,255,0.6)] transition-[width] duration-700"
             style={{ width: `${progress * 100}%` }}
           />
         </div>
@@ -66,10 +72,30 @@ function CoinCounter({ coins, onAdd }: { coins: number; onAdd: () => void }) {
   );
 }
 
+/** «+5» que aparece sobre una necesidad cuando el servidor concede una recompensa. */
+function useRewardPops(needId: NeedInfo['id']) {
+  const [pops, setPops] = useState<{ key: number; amount: number }[]>([]);
+  useEffect(
+    () =>
+      petEvents.subscribe((event) => {
+        if (event.type !== 'reward' || event.need !== needId) return;
+        const key = performance.now();
+        setPops((current) => [...current.slice(-2), { key, amount: event.amount }]);
+        window.setTimeout(
+          () => setPops((current) => current.filter((pop) => pop.key !== key)),
+          1400,
+        );
+      }),
+    [needId],
+  );
+  return pops;
+}
+
 /** Indicador circular de una necesidad (anillo de progreso + icono). */
-function NeedGauge({ need }: { need: Need }) {
-  const { label, value, color, soft, Icon } = need;
+function NeedGauge({ need, value }: { need: NeedInfo; value: number }) {
+  const { id, label, color, soft, Icon } = need;
   const low = value < LOW_NEED_THRESHOLD;
+  const pops = useRewardPops(id);
   const radius = 19;
   const circumference = 2 * Math.PI * radius;
   const ringColor = low ? '#FF5A6A' : color;
@@ -82,8 +108,19 @@ function NeedGauge({ need }: { need: Need }) {
       aria-valuemax={100}
       aria-valuenow={value}
       aria-valuetext={`${value} %${low ? ', bajo' : ''}`}
-      className="flex flex-col items-center gap-1"
+      data-need={id}
+      className="relative flex flex-col items-center gap-1"
     >
+      {pops.map((pop) => (
+        <span
+          key={pop.key}
+          aria-hidden="true"
+          className="animate-reward-pop font-rounded pointer-events-none absolute -top-1 left-1/2 z-10 rounded-full px-2 py-0.5 text-xs font-black text-white shadow-[0_2px_0_rgba(0,0,0,0.15)] motion-reduce:animate-none"
+          style={{ background: color }}
+        >
+          +{Math.round(pop.amount)}
+        </span>
+      ))}
       <div
         className={`relative size-12 ${low ? 'animate-soft-pulse motion-reduce:animate-none' : ''}`}
       >
@@ -127,24 +164,32 @@ interface TopHudProps {
 }
 
 /**
- * Barra superior: nivel y experiencia, monedas, cuenta y necesidades de la mascota.
- * Valores provisionales (ver `game/placeholderStats.ts`).
+ * Barra superior: nombre, nivel y experiencia, monedas, cuenta y necesidades de la mascota.
+ * Los datos vienen del servidor; las necesidades se recalculan en el cliente entre sincronizaciones.
  */
 export const TopHud = memo(function TopHud({ onCoinsClick }: TopHudProps) {
-  const { level, xp, xpForNextLevel, coins } = PLACEHOLDER_PROGRESS;
+  const { snapshot } = usePetState();
+  const needs = usePetNeeds();
+  if (!snapshot || !needs) return null;
+  const { name, level, experience, coins } = snapshot.pet;
 
   return (
     <header className="relative z-40 mx-auto flex w-full max-w-2xl flex-col gap-2 px-3 pt-2 [@media(max-height:520px)]:flex-row [@media(max-height:520px)]:items-center">
       <div className="flex min-w-0 items-center gap-2 [@media(max-height:520px)]:flex-1">
-        <LevelBadge level={level} xp={xp} max={xpForNextLevel} />
+        <LevelBadge
+          name={name}
+          level={level}
+          xp={experience}
+          max={snapshot.rules.nextLevelExperience}
+        />
         <CoinCounter coins={coins} onAdd={onCoinsClick} />
         <AccountMenu />
       </div>
       <div
         className={`grid grid-cols-4 gap-1 rounded-[24px] px-2 pt-2 pb-1.5 [@media(max-height:520px)]:order-first [@media(max-height:520px)]:w-72 [@media(max-height:520px)]:shrink-0 ${CARD}`}
       >
-        {PLACEHOLDER_NEEDS.map((need) => (
-          <NeedGauge key={need.id} need={need} />
+        {NEEDS.map((need) => (
+          <NeedGauge key={need.id} need={need} value={Math.round(needs[need.id])} />
         ))}
       </div>
     </header>

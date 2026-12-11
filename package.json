@@ -17,9 +17,10 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "check": "pnpm typecheck && pnpm lint && pnpm format:check",
+    "check": "pnpm typecheck && pnpm lint && pnpm format:check && pnpm test",
     "icons": "node scripts/generate-icons.mjs",
-    "supabase:check": "node scripts/check-supabase.mjs"
+    "supabase:check": "node scripts/check-supabase.mjs",
+    "test": "node --test \"client/src/**/__tests__/*.test.ts\""
   },
   "dependencies": {
     "@react-three/drei": "10.7.9",

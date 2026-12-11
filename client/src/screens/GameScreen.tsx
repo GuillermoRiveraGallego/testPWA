@@ -8,6 +8,7 @@ import { TopHud } from '../components/hud/TopHud';
 import { LoadingIndicator } from '../components/LoadingIndicator';
 import { RoomNav } from '../components/nav/RoomNav';
 import { RoomTitle } from '../components/RoomTitle';
+import { PetMoodSync } from '../game/pet/PetMoodSync';
 import { DEFAULT_ROOM, type RoomId } from '../game/rooms';
 import { RoomBackdrop } from '../rooms/RoomBackdrop';
 import type { StageLayout } from '../scene/CharacterStage';
@@ -106,6 +107,7 @@ export function GameScreen() {
       data-room={room}
       className="fixed inset-0 overflow-hidden"
     >
+      <PetMoodSync />
       <RoomBackdrop room={room} />
       <div className="absolute inset-0 flex flex-col pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)]">
         <TopHud onCoinsClick={goToShop} />

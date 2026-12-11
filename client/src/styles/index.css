@@ -21,6 +21,23 @@
   --animate-bubble: bubble 7s linear infinite;
   --animate-twinkle: twinkle 2.4s ease-in-out infinite;
   --animate-glow: glow 3.2s ease-in-out infinite;
+  /* «+5» que sube sobre una necesidad al recibir una recompensa. */
+  --animate-reward-pop: reward-pop 1.3s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+
+  @keyframes reward-pop {
+    0% {
+      opacity: 0;
+      transform: translate(-50%, 4px) scale(0.6);
+    }
+    20% {
+      opacity: 1;
+      transform: translate(-50%, -10px) scale(1.1);
+    }
+    100% {
+      opacity: 0;
+      transform: translate(-50%, -30px) scale(1);
+    }
+  }
 
   @keyframes float {
     0%,

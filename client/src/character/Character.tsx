@@ -62,7 +62,9 @@ export function Character({ model }: { model: CharacterModel }) {
       size: { width, height },
       reducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches,
       onHeart: (x, y) => petEvents.emit({ type: 'heart', x, y }),
+      onPetted: () => petEvents.emit({ type: 'petted' }),
     });
+    animator.setMood(petEvents.getMood());
     animatorRef.current = animator;
 
     // Los ojos siguen al dedo o al cursor en cualquier parte de la pantalla.
@@ -77,6 +79,7 @@ export function Character({ model }: { model: CharacterModel }) {
     window.addEventListener('pointercancel', onCancel, { passive: true });
     const unsubscribe = petEvents.subscribe((event) => {
       if (event.type === 'room-change') animator.reactToRoomChange();
+      else if (event.type === 'mood') animator.setMood(event.mood);
     });
 
     // Bucle de dibujo adaptativo: 30 FPS en reposo y 60 mientras hay interacción. El navegador
