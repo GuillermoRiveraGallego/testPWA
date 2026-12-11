@@ -60,6 +60,7 @@ client/                          Código fuente de la app (raíz de Vite)
     utils/                       Detección de WebGL y bloqueo de gestos de zoom en iOS
 scripts/
   generate-icons.mjs             Genera los iconos desde el PNG del personaje
+  copy-draco.mjs                 Copia el decodificador Draco de three a client/public/draco/
   spa-fallback.mjs               Post-build: 404.html y .nojekyll
   publish-root.mjs               Copia dist/ a la raíz del repo
 index.html, 404.html, assets/,   Build publicado (lo genera `pnpm run deploy`; no se edita a mano)
@@ -116,7 +117,7 @@ Detalles:
 ### iPhone / iPad (Safari)
 
 1. Abre https://guillermoriveragallego.github.io/testPWA/ en **Safari**.
-2. Espera a que aparezca el personaje (la primera vez se descarga el modelo 3D, ~11,6 MB).
+2. Espera a que aparezca el personaje (la primera vez se descargan ~7 MB en total, modelo 3D incluido).
 3. Pulsa **Compartir** → **Añadir a pantalla de inicio** → **Añadir**.
 4. Ábrela desde el icono: se ejecuta a pantalla completa, sin barras del navegador, y funciona sin conexión.
 
@@ -127,5 +128,6 @@ Detalles:
 
 ## Notas
 
-- El modelo `personaje.glb` pesa ~11,6 MB (pelo por capas, ~780 000 vértices). Funciona, pero comprimirlo (p. ej. Meshopt/Draco con `gltf-transform`) reduciría mucho la primera descarga.
+- El modelo `personaje.glb` (~3 MB) está comprimido con **Draco** (geometría) y **WebP** (texturas). Si lo vuelves a exportar, sustitúyelo en `client/public/assets/character/` (no en `assets/` de la raíz, que es el build publicado) y ejecuta `pnpm run deploy`.
+- El decodificador Draco no se versiona: `scripts/copy-draco.mjs` lo copia desde `three` a `client/public/draco/` antes de cada `pnpm dev` y `pnpm build`. Se sirve desde la propia app y se precachea, así que funciona offline y no depende del CDN de Google que usa Drei por defecto.
 - Sin backend, base de datos ni autenticación: es una web estática.

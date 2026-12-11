@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { useGLTF } from '@react-three/drei';
 import { Box3, Vector3 } from 'three';
-import { CHARACTER_MODEL_URL } from './characterAssets';
+import { CHARACTER_MODEL_URL, DRACO_DECODER_PATH } from './characterAssets';
 
 /** Altura del personaje en unidades de escena tras normalizarlo. */
 export const CHARACTER_HEIGHT = 1;
@@ -18,8 +18,9 @@ export interface CharacterDimensions {
  * La escala es uniforme, así que las proporciones del modelo no cambian.
  */
 export function useCharacterModel() {
-  // Sin Draco: el modelo no lo usa y así no se descarga ningún decodificador de un CDN externo.
-  const { scene } = useGLTF(CHARACTER_MODEL_URL, false);
+  // El GLB está comprimido con Draco (geometría) y WebP (texturas). El decodificador se sirve en
+  // local en vez de desde el CDN que Drei usa por defecto.
+  const { scene } = useGLTF(CHARACTER_MODEL_URL, DRACO_DECODER_PATH);
 
   return useMemo(() => {
     scene.updateMatrixWorld(true);
@@ -43,4 +44,4 @@ export function useCharacterModel() {
   }, [scene]);
 }
 
-useGLTF.preload(CHARACTER_MODEL_URL, false);
+useGLTF.preload(CHARACTER_MODEL_URL, DRACO_DECODER_PATH);

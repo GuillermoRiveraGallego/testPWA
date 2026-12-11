@@ -3,12 +3,15 @@ dev-dist
 node_modules
 pnpm-lock.yaml
 client/public/assets
+/draco
+client/public/draco
 
 # Build publicado en la raíz por `pnpm deploy` (no se edita a mano).
 /.pages-manifest.json
 /404.html
 /index.html
 /assets
+/draco
 /icons
 /favicon.png
 /manifest.webmanifest

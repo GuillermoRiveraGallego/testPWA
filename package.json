@@ -9,8 +9,8 @@
     "node": ">=22"
   },
   "scripts": {
-    "dev": "vite",
-    "build": "tsc -b && vite build && node scripts/spa-fallback.mjs",
+    "dev": "node scripts/copy-draco.mjs && vite",
+    "build": "tsc -b && node scripts/copy-draco.mjs && vite build && node scripts/spa-fallback.mjs",
     "preview": "vite preview",
     "deploy": "pnpm build && node scripts/publish-root.mjs",
     "typecheck": "tsc -b",

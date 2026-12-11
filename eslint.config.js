@@ -12,7 +12,7 @@ const published = existsSync('.pages-manifest.json')
   : [];
 
 export default defineConfig([
-  globalIgnores(['dist', 'dev-dist', 'node_modules', ...published]),
+  globalIgnores(['dist', 'dev-dist', 'node_modules', 'client/public/draco', ...published]),
   {
     files: ['**/*.{ts,tsx}'],
     extends: [

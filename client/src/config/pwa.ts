@@ -1,8 +1,8 @@
 import type { VitePWAOptions } from 'vite-plugin-pwa';
 import { APP_COLORS, APP_DESCRIPTION, APP_LANG, APP_NAME, APP_SHORT_NAME } from './app.ts';
 
-/** Tamaño máximo de un fichero precacheado. El modelo GLB ocupa ~11,6 MB. */
-const MAX_PRECACHE_FILE_SIZE = 20 * 1024 * 1024;
+/** Tamaño máximo de un fichero precacheado. El modelo GLB (Draco + WebP) ocupa ~3 MB. */
+const MAX_PRECACHE_FILE_SIZE = 8 * 1024 * 1024;
 
 /**
  * Configuración de vite-plugin-pwa (manifest + service worker generado con Workbox).
@@ -40,9 +40,10 @@ export function createPwaOptions(base: string): Partial<VitePWAOptions> {
       ],
     },
     workbox: {
-      // Precache completo: tras la primera carga la app (incluidos GLB y PNG) funciona offline.
+      // Precache completo: tras la primera carga la app (incluidos GLB, PNG y el decodificador
+      // Draco en draco/*.js + draco/*.wasm) funciona offline.
       // (el manifest lo añade el propio plugin).
-      globPatterns: ['**/*.{js,css,html,png,svg,webp,woff2,glb}'],
+      globPatterns: ['**/*.{js,css,html,png,svg,webp,woff2,glb,wasm}'],
       // Solo los ficheros que Vite genera con hash en el nombre se tratan como inmutables. El resto
       // (p. ej. assets/character/personaje.glb) se versiona por contenido: si cambia el
       // modelo, el service worker descarga la versión nueva en el siguiente despliegue.

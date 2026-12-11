@@ -1,6 +1,8 @@
 # Dependencias y builds
 node_modules
 dist
+# Decodificador Draco: lo copia scripts/copy-draco.mjs desde three en cada dev/build
+client/public/draco
 dev-dist
 *.tsbuildinfo
 
