@@ -230,7 +230,7 @@ Detalles:
 ### iPhone / iPad (Safari)
 
 1. Abre https://guillermoriveragallego.github.io/testPWA/ en **Safari**.
-2. Espera a que aparezca el personaje (la primera vez se descargan ~7 MB en total, modelo 3D incluido).
+2. Espera a que aparezca el personaje (la primera vez se descargan ~4,6 MB en total, modelo 3D incluido).
 3. Pulsa **Compartir** → **Añadir a pantalla de inicio** → **Añadir**.
 4. Ábrela desde el icono: se ejecuta a pantalla completa, sin barras del navegador.
 5. Crea tu cuenta o entra con tu correo y contraseña **dentro de la app instalada** (tiene su propio almacenamiento, separado de Safari). A partir de ahí entra directamente y funciona sin conexión.
@@ -242,6 +242,6 @@ Detalles:
 
 ## Notas
 
-- El modelo `personaje.glb` (~3 MB) está comprimido con **Draco** (geometría) y **WebP** (texturas). Si lo vuelves a exportar, sustitúyelo en `client/public/assets/character/` (no en `assets/` de la raíz, que es el build publicado) y ejecuta `pnpm run deploy`.
+- El modelo `personaje.glb` (~85 KB) tiene la geometría comprimida con **Draco** e incluye animaciones (respirar, parpadear, comer, emociones…) que todavía no se reproducen. Si lo vuelves a exportar, sustitúyelo en `client/public/assets/character/` (no en `assets/` de la raíz, que es el build publicado) y ejecuta `pnpm run deploy`.
 - El decodificador Draco no se versiona: `scripts/copy-draco.mjs` lo copia desde `three` a `client/public/draco/` antes de cada `pnpm dev` y `pnpm build`. Se sirve desde la propia app y se precachea, así que funciona offline y no depende del CDN externo que usa Drei por defecto.
 - La web es estática (GitHub Pages); el backend será Supabase (ver sección Supabase).

@@ -1,7 +1,7 @@
 import type { VitePWAOptions } from 'vite-plugin-pwa';
 import { APP_COLORS, APP_DESCRIPTION, APP_LANG, APP_NAME, APP_SHORT_NAME } from './app.ts';
 
-/** Tamaño máximo de un fichero precacheado. El modelo GLB (Draco + WebP) ocupa ~3 MB. */
+/** Tamaño máximo de un fichero precacheado (el modelo GLB con Draco ocupa ~85 KB; el PNG, ~2,3 MB). */
 const MAX_PRECACHE_FILE_SIZE = 8 * 1024 * 1024;
 
 /**

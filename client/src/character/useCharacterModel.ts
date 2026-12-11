@@ -18,7 +18,7 @@ export interface CharacterDimensions {
  * La escala es uniforme, así que las proporciones del modelo no cambian.
  */
 export function useCharacterModel() {
-  // El GLB está comprimido con Draco (geometría) y WebP (texturas). El decodificador se sirve en
+  // La geometría del GLB está comprimida con Draco. El decodificador se sirve en
   // local en vez de desde el CDN que Drei usa por defecto.
   const { scene } = useGLTF(CHARACTER_MODEL_URL, DRACO_DECODER_PATH);
 
