@@ -8,8 +8,9 @@
 /** Ruta pública bajo la que se sirve la app. GitHub Pages: https://<usuario>.github.io/testPWA/ */
 export const DEFAULT_BASE_PATH = '/testPWA/';
 
-export const APP_NAME = 'testPWA';
-export const APP_SHORT_NAME = 'testPWA';
+/** Nombre visible de la app (manifest, pantalla de inicio y pantalla de acceso). */
+export const APP_NAME = 'mysterPou';
+export const APP_SHORT_NAME = 'mysterPou';
 export const APP_DESCRIPTION = 'Mascota virtual 3D.';
 export const APP_LANG = 'es';
 

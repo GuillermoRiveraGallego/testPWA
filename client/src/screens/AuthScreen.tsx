@@ -9,6 +9,7 @@ import {
   validatePasswordConfirmation,
 } from '../auth';
 import { CHARACTER_IMAGE_URL } from '../character/characterAssets';
+import { APP_NAME } from '../config/app';
 import { AppShell } from '../components/AppShell';
 import { PasswordField } from '../components/PasswordField';
 import { TextField } from '../components/TextField';
@@ -88,7 +89,7 @@ export function AuthScreen() {
               className="animate-float pointer-events-none h-[clamp(5.5rem,20vh,10rem)] w-auto object-contain motion-reduce:animate-none"
             />
             <h1 className="font-rounded mt-2 text-[clamp(2rem,8vw,2.75rem)] leading-none font-black tracking-tight">
-              testPWA
+              {APP_NAME}
             </h1>
             <p className="font-rounded mt-2 text-base font-semibold text-stone-500">
               {copy.subtitle}

@@ -9,7 +9,7 @@ export function CharacterFallback() {
         alt="Mascota"
         draggable={false}
         decoding="async"
-        className="pointer-events-none aspect-square max-h-[55%] w-[70%] max-w-[70%] object-contain drop-shadow-[0_18px_18px_rgba(59,50,44,0.25)]"
+        className="pointer-events-none aspect-square max-h-[44%] w-[56%] max-w-[56%] object-contain drop-shadow-[0_18px_18px_rgba(59,50,44,0.25)]"
       />
     </div>
   );

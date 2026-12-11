@@ -1,6 +1,6 @@
-# testPWA
+# mysterPou
 
-Mascota virtual 3D en forma de PWA, pensada para el móvil. Versión **0.1.0**: base técnica que solo muestra el personaje 3D centrado en la pantalla.
+Videojuego de mascota virtual 3D en forma de PWA, pensado para el móvil. El repositorio, la URL de GitHub Pages y los identificadores internos mantienen el nombre original `testPWA`.
 
 **App:** https://guillermoriveragallego.github.io/testPWA/
 
@@ -51,13 +51,18 @@ client/                          Código fuente de la app (raíz de Vite)
     favicon.png
   src/
     main.tsx                     Arranque: estilos, gestos, service worker y React
-    App.tsx                      Elige entre escena 3D, carga y respaldo PNG
+    App.tsx                      Elige la pantalla según la sesión (arranque, acceso o juego)
     auth/                        Autenticación: AuthProvider (estado de sesión), arranque, validación y mensajes de error
     screens/                     Pantallas: arranque (BootScreen), acceso (AuthScreen) y juego (GameScreen)
-    components/                  Interfaz: AppShell (pantalla completa + safe areas), carga, respaldo, menú de cuenta, aviso sin conexión
+    components/                  Interfaz: AppShell, carga, respaldo, menú de cuenta, aviso sin conexión, corazones, título de habitación
+    components/hud/              Barra superior: nivel y experiencia, monedas, cuenta y necesidades
+    components/nav/              Navegación inferior entre habitaciones
+    components/icons/            Iconos del juego (SVG propios, estilo común)
+    game/                        Datos del juego: habitaciones (rooms.ts) y valores provisionales (placeholderStats.ts)
+    rooms/                       Habitaciones en CSS/SVG: base común, colocación (roomLayout.ts) y una escena por habitación
     hooks/                       Hooks reutilizables (estado de conexión)
     scene/                       Escena 3D: Canvas, cámara con encuadre automático, iluminación y sombra
-    character/                   Personaje: rutas de recursos, carga/normalización del GLB y componente
+    character/                   Personaje: carga/normalización del GLB, componente, animador (PetAnimator) y eventos
     config/app.ts                Nombre, colores y base path (compartido con vite.config.ts)
     config/pwa.ts                Manifest y service worker (vite-plugin-pwa)
     pwa/registerServiceWorker.ts Registro del SW y comprobación de actualizaciones
@@ -78,11 +83,38 @@ El código fuente está en `client/` para que el build publicado en la raíz no 
 
 ### Escena 3D
 
-- **Encuadre automático**: el modelo se normaliza (centrado en el origen, altura 1, escala uniforme) y la cámara frontal fija se coloca a la distancia justa para que ocupe como máximo el 55 % del alto y el 70 % del ancho de la pantalla, sea cual sea la relación de aspecto. Se ajusta en `src/scene/sceneConfig.ts`.
-- **Iluminación**: entorno procedural de Drei (`Lightformer`, sin descargar HDR, funciona offline), luz principal, relleno y contraluz; tone mapping neutro para respetar los colores del modelo.
-- **Sombra suave**: `ContactShadows` calculada una sola vez.
-- **Batería**: `frameloop="demand"` (solo se renderiza al cargar o al cambiar el tamaño), `dpr` limitado a 2, sin shadow maps, `powerPreference: 'low-power'`.
+- **Encuadre automático**: el modelo se normaliza (centrado en el origen, altura 1, escala uniforme) y la cámara frontal fija se coloca a la distancia justa para que ocupe como máximo el 44 % del alto y el 56 % del ancho del escenario (la zona entre la barra superior y la navegación). Se ajusta en `src/scene/sceneConfig.ts`.
+- **Una sola instancia**: el lienzo WebGL está memorizado; cambiar de habitación no lo vuelve a renderizar ni recarga el GLB.
+- **Iluminación**: entorno procedural de Drei (`Lightformer`, sin descargar HDR, funciona offline), luz principal, relleno y contraluz; tone mapping neutro.
+- **Sombra suave**: textura de degradado generada en memoria, sobre el suelo; se encoge y aclara al saltar.
+- **Batería**: `frameloop="demand"`; el personaje pide fotogramas a **30 FPS en reposo** y **60 FPS** mientras se interactúa (y nada con la app en segundo plano). `dpr` limitado a 2, sin shadow maps.
+- **Suelo de la habitación**: la escena publica la posición de los pies y el tamaño de la mascota como variables CSS (`--floor-y`, `--pet-h`) y los fondos se colocan respecto a ellas, sin re-renderizar React.
 - **Respaldo**: si WebGL no está disponible o el GLB falla al cargar, se muestra `personaje.png`.
+
+### Vida de la mascota (`character/PetAnimator.ts`)
+
+El GLB no tiene huesos: el rig son nodos con pivote (`Gatito`, `Oreja_D/I`, `Iris_D/I`, `Pupila_D/I`, `Parpado_D/I`) y la boca tiene morph targets (`Abierta`, `O`, `Triste`). El modelo no se modifica: solo se mueven esos nodos.
+
+| Comportamiento                             | Cómo                                                                                                            |
+| ------------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
+| Respiración                                | Clip `Respirar` en bucle, **aditivo** (se suma a cualquier otro clip)                                           |
+| Parpadeo                                   | Clip `Parpadeo` cada 2,4–6,2 s al azar, a veces doble                                                           |
+| Mirada                                     | Los iris siguen al dedo o al cursor en toda la pantalla (giro suavizado y limitado)                             |
+| Miradas espontáneas                        | Sin interacción: movimientos rápidos de ojos a puntos aleatorios y, de vez en cuando, el clip `Mirar_alrededor` |
+| Orejas                                     | Clip `Orejas` de vez en cuando y al cambiar de habitación                                                       |
+| Tocarla                                    | Clip `Feliz` (aplastar/estirar, boca abierta, pupilas dilatadas) + saltito + corazón                            |
+| Acariciarla (arrastrar el dedo sobre ella) | Ojos cerrados de gusto, boca sonriente, orejas relajadas, se inclina hacia la mano y salen corazones            |
+| Transiciones                               | Fundidos entre clips y suavizado exponencial de las capas procedurales                                          |
+
+Cada fotograma se restaura lo que escribió el mixer en el fotograma anterior antes de aplicar las capas procedurales, así nunca se acumulan ni deforman el modelo. Con «Reducir movimiento» activado en el sistema no hay saltitos ni miradas espontáneas.
+
+Clips del GLB aún sin usar, reservados para cuando haya necesidades: `Comer`, `Triste`, `Sorpresa`, `Dormir`.
+
+### Interfaz del juego
+
+- **Barra superior**: nivel y experiencia, monedas (el «+» lleva a la Tienda), cuenta y las cuatro necesidades (hambre, higiene, felicidad, energía) con anillos de progreso; una necesidad baja (< 30 %) late en rojo. **Valores provisionales** en `src/game/placeholderStats.ts`: todavía no hay lógica ni persistencia.
+- **Navegación inferior**: Cocina, Baño, Juegos, Dormitorio y Tienda, cada una con su color; el botón activo se eleva y se rellena.
+- **Habitaciones** (`src/rooms/`): solo CSS y SVG propios, sin imágenes externas. Pared con papel pintado, suelo en perspectiva, muebles y un detalle animado (vapor, burbujas, estrellas, destellos). Al cambiar, la nueva aparece con un fundido; nunca hay más de dos montadas.
 
 ## PWA
 

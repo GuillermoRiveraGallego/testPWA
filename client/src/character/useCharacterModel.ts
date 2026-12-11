@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { useGLTF } from '@react-three/drei';
-import { Box3, Vector3 } from 'three';
+import { Box3, Vector3, type AnimationClip, type Object3D } from 'three';
 import { CHARACTER_MODEL_URL, DRACO_DECODER_PATH } from './characterAssets';
 
 /** Altura del personaje en unidades de escena tras normalizarlo. */
@@ -12,15 +12,23 @@ export interface CharacterDimensions {
   depth: number;
 }
 
+export interface CharacterModel {
+  scene: Object3D;
+  animations: AnimationClip[];
+  scale: number;
+  offset: [number, number, number];
+  dimensions: CharacterDimensions;
+}
+
 /**
  * Carga el GLB y calcula la transformación que lo deja centrado en el origen y con altura
  * `CHARACTER_HEIGHT`, sea cual sea la escala o el pivote con el que se exportó.
  * La escala es uniforme, así que las proporciones del modelo no cambian.
  */
-export function useCharacterModel() {
+export function useCharacterModel(): CharacterModel {
   // La geometría del GLB está comprimida con Draco. El decodificador se sirve en
   // local en vez de desde el CDN que Drei usa por defecto.
-  const { scene } = useGLTF(CHARACTER_MODEL_URL, DRACO_DECODER_PATH);
+  const { scene, animations } = useGLTF(CHARACTER_MODEL_URL, DRACO_DECODER_PATH);
 
   return useMemo(() => {
     scene.updateMatrixWorld(true);
@@ -40,8 +48,8 @@ export function useCharacterModel() {
       -center.z * scale,
     ];
 
-    return { scene, scale, offset, dimensions };
-  }, [scene]);
+    return { scene, animations, scale, offset, dimensions };
+  }, [scene, animations]);
 }
 
 useGLTF.preload(CHARACTER_MODEL_URL, DRACO_DECODER_PATH);

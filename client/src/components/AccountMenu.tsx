@@ -7,7 +7,7 @@ function displayName(metadata: Record<string, unknown> | undefined, email: strin
   return typeof name === 'string' && name.trim() ? name.trim() : (email ?? 'Jugador');
 }
 
-/** Botón discreto de la cuenta (esquina superior derecha) con el cierre de sesión. */
+/** Botón de la cuenta (en la barra superior) con el cierre de sesión. */
 export function AccountMenu() {
   const { user, online, verified, signOut } = useAuth();
   const [open, setOpen] = useState(false);
@@ -27,13 +27,13 @@ export function AccountMenu() {
   };
 
   return (
-    <div className="absolute top-3 right-3 z-20">
+    <div className="relative shrink-0">
       <button
         type="button"
         aria-label="Cuenta"
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
-        className="font-rounded flex size-11 items-center justify-center rounded-full border border-white/70 bg-white/70 text-lg font-black text-stone-700 shadow-md backdrop-blur-sm active:scale-95"
+        className="font-rounded relative z-20 grid size-10 place-items-center rounded-full bg-[linear-gradient(180deg,#B8A2FF,#8C6DF0)] text-[17px] font-black text-white shadow-[0_3px_0_#6B4FD0,0_10px_20px_-10px_rgba(70,50,90,0.6)] transition active:translate-y-0.5 active:shadow-[0_1px_0_#6B4FD0]"
       >
         {initial}
       </button>
@@ -49,7 +49,7 @@ export function AccountMenu() {
           <div
             role="dialog"
             aria-label="Cuenta"
-            className="absolute top-13 right-0 z-20 w-64 rounded-3xl border border-white/80 bg-white/95 p-4 text-left shadow-xl backdrop-blur"
+            className="animate-pop-in absolute top-12 right-0 z-20 w-64 rounded-3xl bg-white p-4 text-left shadow-[0_6px_0_rgba(120,96,140,0.16),0_20px_40px_-16px_rgba(70,50,90,0.55)] motion-reduce:animate-none"
           >
             <p className="font-rounded truncate text-base font-bold text-stone-800">{name}</p>
             {user?.email && name !== user.email && (
@@ -65,7 +65,7 @@ export function AccountMenu() {
               type="button"
               onClick={() => void handleSignOut()}
               disabled={signingOut}
-              className="font-rounded mt-4 h-11 w-full rounded-full bg-stone-800 text-sm font-bold text-white active:scale-[0.98] disabled:opacity-60"
+              className="font-rounded mt-4 h-11 w-full rounded-2xl bg-stone-800 text-sm font-bold text-white shadow-[0_4px_0_#1c1917] transition active:translate-y-0.5 active:shadow-[0_2px_0_#1c1917] disabled:opacity-60"
             >
               {signingOut ? 'Cerrando sesión…' : 'Cerrar sesión'}
             </button>

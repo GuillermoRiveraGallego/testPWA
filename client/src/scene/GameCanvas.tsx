@@ -1,20 +1,22 @@
-import { Suspense } from 'react';
+import { memo, Suspense } from 'react';
 import { Canvas } from '@react-three/fiber';
 import { NeutralToneMapping, SRGBColorSpace } from 'three';
-import { CharacterStage } from './CharacterStage';
+import { CharacterStage, type StageLayout } from './CharacterStage';
 import { SCENE_CONFIG } from './sceneConfig';
 
 interface GameCanvasProps {
   onReady?: () => void;
+  onLayout?: (layout: StageLayout) => void;
 }
 
 /**
- * Lienzo WebGL a pantalla completa.
+ * Lienzo WebGL transparente sobre la habitación (CSS/SVG).
  *
- * Rendimiento y batería: `frameloop="demand"` solo dibuja cuando algo cambia (carga del modelo,
- * cambio de tamaño). Con la escena estática, la GPU queda en reposo el resto del tiempo.
+ * Rendimiento y batería: `frameloop="demand"`; el propio personaje pide los fotogramas a 30 FPS en
+ * reposo y a 60 FPS al interactuar. Está memorizado: cambiar de habitación no lo vuelve a
+ * renderizar ni recarga el modelo.
  */
-export function GameCanvas({ onReady }: GameCanvasProps) {
+export const GameCanvas = memo(function GameCanvas({ onReady, onLayout }: GameCanvasProps) {
   return (
     <Canvas
       frameloop="demand"
@@ -29,8 +31,8 @@ export function GameCanvas({ onReady }: GameCanvasProps) {
       aria-hidden
     >
       <Suspense fallback={null}>
-        <CharacterStage onReady={onReady} />
+        <CharacterStage onReady={onReady} onLayout={onLayout} />
       </Suspense>
     </Canvas>
   );
-}
+});

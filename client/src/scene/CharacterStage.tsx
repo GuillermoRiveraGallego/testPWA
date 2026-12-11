@@ -1,21 +1,30 @@
 import { useEffect, useMemo } from 'react';
 import { useThree } from '@react-three/fiber';
-import { ContactShadows, PerspectiveCamera } from '@react-three/drei';
+import { PerspectiveCamera } from '@react-three/drei';
 import { Character } from '../character/Character';
 import { useCharacterModel } from '../character/useCharacterModel';
 import { getFitDistance } from './fitCamera';
 import { Lighting } from './Lighting';
 import { SCENE_CONFIG } from './sceneConfig';
 
+/** Posición de la mascota en el lienzo (px), para alinear el suelo de la habitación (CSS). */
+export interface StageLayout {
+  /** Distancia desde arriba del lienzo hasta los pies de la mascota. */
+  feetY: number;
+  /** Alto de la mascota en pantalla. */
+  petHeight: number;
+}
+
 interface CharacterStageProps {
   onReady?: () => void;
+  onLayout?: (layout: StageLayout) => void;
 }
 
 /**
  * Escenario del personaje: cámara frontal fija encuadrada automáticamente según el tamaño del
- * modelo y de la pantalla, iluminación y sombra de contacto.
+ * modelo y del escenario, iluminación, y la mascota con su sombra.
  */
-export function CharacterStage({ onReady }: CharacterStageProps) {
+export function CharacterStage({ onReady, onLayout }: CharacterStageProps) {
   const model = useCharacterModel();
   const { width, height } = useThree((state) => state.size);
   const { fovDeg } = SCENE_CONFIG.camera;
@@ -27,8 +36,13 @@ export function CharacterStage({ onReady }: CharacterStageProps) {
 
   useEffect(() => onReady?.(), [onReady]);
 
-  const shadowY = -model.dimensions.height / 2 + 0.002;
-  const { shadow } = SCENE_CONFIG;
+  // Píxeles por unidad de escena en el plano de la mascota (z = 0).
+  useEffect(() => {
+    if (!onLayout || height <= 0) return;
+    const pxPerUnit = height / (2 * Math.tan((fovDeg * Math.PI) / 360) * distance);
+    const petHeight = model.dimensions.height * pxPerUnit;
+    onLayout({ feetY: height / 2 + petHeight / 2, petHeight });
+  }, [onLayout, height, distance, fovDeg, model.dimensions.height]);
 
   return (
     <>
@@ -40,17 +54,7 @@ export function CharacterStage({ onReady }: CharacterStageProps) {
         far={distance * 4}
       />
       <Lighting />
-      <Character scene={model.scene} scale={model.scale} offset={model.offset} />
-      <ContactShadows
-        frames={1}
-        position={[0, shadowY, 0]}
-        opacity={shadow.opacity}
-        blur={shadow.blur}
-        scale={shadow.scale}
-        far={shadow.far}
-        resolution={shadow.resolution}
-        color="#3b322c"
-      />
+      <Character model={model} />
     </>
   );
 }
