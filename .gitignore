@@ -1,0 +1,17 @@
+# Dependencias y builds
+node_modules
+dist
+dev-dist
+*.tsbuildinfo
+
+# Logs y entorno
+*.log
+.env
+.env.*
+
+# Sistema / editor
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+.idea

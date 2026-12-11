@@ -1,0 +1,46 @@
+import { useMemo } from 'react';
+import { useGLTF } from '@react-three/drei';
+import { Box3, Vector3 } from 'three';
+import { CHARACTER_MODEL_URL } from './characterAssets';
+
+/** Altura del personaje en unidades de escena tras normalizarlo. */
+export const CHARACTER_HEIGHT = 1;
+
+export interface CharacterDimensions {
+  width: number;
+  height: number;
+  depth: number;
+}
+
+/**
+ * Carga el GLB y calcula la transformación que lo deja centrado en el origen y con altura
+ * `CHARACTER_HEIGHT`, sea cual sea la escala o el pivote con el que se exportó.
+ * La escala es uniforme, así que las proporciones del modelo no cambian.
+ */
+export function useCharacterModel() {
+  // Sin Draco: el modelo no lo usa y así no se descarga ningún decodificador de un CDN externo.
+  const { scene } = useGLTF(CHARACTER_MODEL_URL, false);
+
+  return useMemo(() => {
+    scene.updateMatrixWorld(true);
+    const box = new Box3().setFromObject(scene, true);
+    const size = box.getSize(new Vector3());
+    const center = box.getCenter(new Vector3());
+    const scale = size.y > 0 ? CHARACTER_HEIGHT / size.y : 1;
+
+    const dimensions: CharacterDimensions = {
+      width: size.x * scale,
+      height: size.y * scale,
+      depth: size.z * scale,
+    };
+    const offset: [number, number, number] = [
+      -center.x * scale,
+      -center.y * scale,
+      -center.z * scale,
+    ];
+
+    return { scene, scale, offset, dimensions };
+  }, [scene]);
+}
+
+useGLTF.preload(CHARACTER_MODEL_URL, false);

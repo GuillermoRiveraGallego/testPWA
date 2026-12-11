@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+    />
+    <title>testPWA</title>
+    <meta name="description" content="Mascota virtual 3D." />
+    <meta name="theme-color" content="#efebe6" />
+    <meta name="color-scheme" content="light" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="testPWA" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="format-detection" content="telephone=no" />
+    <link rel="icon" type="image/png" href="/testPWA/favicon.png" />
+    <link rel="apple-touch-icon" href="/testPWA/icons/apple-touch-icon.png" />
+    <!-- Empieza a descargar el modelo 3D en paralelo al JavaScript. -->
+    <link rel="preload" href="/testPWA/assets/character/personaje.glb" as="fetch" crossorigin="anonymous" />
+    <script type="module" crossorigin src="/testPWA/assets/index-4GGTN1-s.js"></script>
+    <link rel="modulepreload" crossorigin href="/testPWA/assets/rolldown-runtime-BLXQ4ufn.js">
+    <link rel="modulepreload" crossorigin href="/testPWA/assets/three-BLw7XOGe.js">
+    <link rel="stylesheet" crossorigin href="/testPWA/assets/index-D9qZGnHk.css">
+  <link rel="manifest" href="/testPWA/manifest.webmanifest"></head>
+  <body>
+    <div id="root"></div>
+  </body>
+</html>

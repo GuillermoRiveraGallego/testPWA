@@ -1,0 +1,16 @@
+dist
+dev-dist
+node_modules
+pnpm-lock.yaml
+client/public/assets
+
+# Build publicado en la raíz por `pnpm deploy` (no se edita a mano).
+/.pages-manifest.json
+/404.html
+/index.html
+/assets
+/icons
+/favicon.png
+/manifest.webmanifest
+/sw.js
+/workbox-*.js

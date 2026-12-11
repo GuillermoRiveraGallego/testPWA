@@ -1,0 +1,49 @@
+@import 'tailwindcss';
+
+@theme {
+  --color-scene: #efebe6;
+  --color-scene-edge: #ddd7d0;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+    overflow: hidden;
+  }
+
+  html {
+    background-color: var(--color-scene);
+    /* Evita que iOS reescale el texto al girar el dispositivo. */
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+
+  body {
+    position: fixed;
+    inset: 0;
+    background-color: var(--color-scene);
+    /* Sin rebote, scroll ni gestos del navegador sobre la escena. */
+    overscroll-behavior: none;
+    touch-action: none;
+    /* Sin selección de texto, menú contextual de iOS ni resaltado al tocar. */
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent;
+    font-family:
+      system-ui,
+      -apple-system,
+      'Segoe UI',
+      Roboto,
+      sans-serif;
+  }
+
+  img,
+  canvas {
+    -webkit-user-drag: none;
+    user-select: none;
+  }
+}
