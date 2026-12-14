@@ -1,4 +1,6 @@
 import { RoomBase } from '../RoomBase';
+import { RoomDecor } from '../RoomDecor';
+import type { SceneProps } from '../roomLooks';
 import { FURNITURE_SHADOW, fromCenter, placed, standing } from '../roomLayout';
 
 const FLAG_COLORS = ['#FF8FB8', '#FFD45C', '#7FD8F5', '#9EE6B8', '#C3A5FF'];
@@ -14,22 +16,9 @@ const STAR_PATH =
   'M16 3.5l3.64 7.98 8.72.99-6.46 5.94 1.74 8.6L16 22.7l-7.64 4.31 1.74-8.6-6.46-5.94 8.72-.99z';
 
 /** Sala de juegos: lilas, moqueta a rayas, banderines, cuadros, cubos y pelota. */
-export function GamesScene() {
+export function GamesScene({ look, decor }: SceneProps) {
   return (
-    <RoomBase
-      wall="linear-gradient(180deg, #F8F3FF 0%, #E6DAFF 100%)"
-      wallPattern={{
-        backgroundImage:
-          'radial-gradient(circle at 20% 30%, rgba(255,143,184,0.35) 3px, transparent 3.5px), radial-gradient(circle at 70% 70%, rgba(127,216,245,0.4) 3px, transparent 3.5px), radial-gradient(circle at 80% 20%, rgba(255,212,92,0.45) 2.5px, transparent 3px)',
-        backgroundSize: '80px 80px',
-      }}
-      floor={{
-        color: '#DCCEFB',
-        pattern: 'repeating-linear-gradient(90deg, #D3C2FA 0 50px, #E6DCFD 50px 100px)',
-        patternSize: 'auto',
-      }}
-      baseboard="#C1A9F7"
-    >
+    <RoomBase {...look}>
       {/* Banderines */}
       <svg
         viewBox="0 0 360 60"
@@ -173,6 +162,7 @@ export function GamesScene() {
           transform="rotate(-30 34 30)"
         />
       </svg>
+      {decor && <RoomDecor id={decor} />}
     </RoomBase>
   );
 }

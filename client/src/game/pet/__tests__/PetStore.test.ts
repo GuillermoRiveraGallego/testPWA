@@ -17,11 +17,14 @@ function device(
 ) {
   const network = { online: true, delayMs: 0 };
   const rewards: number[] = [];
+  let requests = 0;
   const store = new PetStore({
     userId,
     api: server.apiFor(userId, network),
     storage,
     clock,
+    newRequestId: () => `${userId}-req-${++requests}`,
+    delay: () => Promise.resolve(),
     onReward: (amount) => rewards.push(amount),
   });
   return { store, storage, clock, network, rewards };

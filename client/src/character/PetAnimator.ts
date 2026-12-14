@@ -13,6 +13,7 @@ import {
   type Object3D,
 } from 'three';
 import type { PetMood } from '../game/pet/petTypes';
+import { petPose } from './petPose';
 
 /**
  * «Vida» de la mascota: combina los clips del GLB con capas procedurales.
@@ -38,6 +39,12 @@ import type { PetMood } from '../game/pet/petTypes';
  *   algo caídos y mirada baja.
  * - Cansada: párpados pesados, orejas caídas, respiración y parpadeos más lentos, menos miradas.
  * - Alegre: más movimiento de orejas y, de vez en cuando, un saltito espontáneo.
+ *
+ * Comida: abre la boca al acercarle comida (`setFoodProximity`), la come con el clip `Comer`
+ * (`eat`) o niega con la cabeza si no quiere (`refuse`).
+ *
+ * Sueño (`setSleeping`): clip `Dormir` (ojos cerrados, orejas caídas, cuerpo relajado), respiración
+ * lenta y sin parpadeos, miradas ni saltos. Al despertar, el clip se desvanece y mueve las orejas.
  */
 
 const CLIPS = {
@@ -46,6 +53,8 @@ const CLIPS = {
   lookAround: 'Mirar_alrededor',
   happy: 'Feliz',
   ears: 'Orejas',
+  eat: 'Comer',
+  sleep: 'Dormir',
 } as const;
 
 /** Giro máximo de los iris (radianes) respecto a su reposo. */
@@ -74,6 +83,14 @@ const TIRED_EAR_ANGLE = 0.16;
 const SAD_PITCH = 0.14;
 /** Tiempo acariciando hasta pedir la recompensa al servidor (s). */
 const PETTED_AFTER_SECONDS = 0.9;
+/** Boca abierta con la comida delante (peso del morph). */
+const FOOD_MOUTH = 0.85;
+/** Negar con la cabeza: duración (s), giro máximo (radianes) y oscilaciones por segundo. */
+const SHAKE_SECONDS = 0.75;
+const SHAKE_ANGLE = 0.2;
+const SHAKE_SPEED = 19;
+/** Veces que se repite el clip «Comer» (masticar). */
+const EAT_REPETITIONS = 2;
 
 const X_AXIS = new Vector3(1, 0, 0);
 const Z_AXIS = new Vector3(0, 0, 1);
@@ -132,7 +149,10 @@ export class PetAnimator {
   private readonly lids: Object3D[];
   private readonly ears: Object3D[];
   private readonly eyes: Object3D[];
-  private readonly mouth: { mesh: Mesh; open: number }[];
+  private readonly mouth: { mesh: Mesh; open: number; sad?: number }[];
+  /** Punto de la boca (espacio local de su malla) para situarla en pantalla. */
+  private readonly mouthAnchor = new Vector3(0, 0.466, 0.5);
+  private readonly mouthNode?: Object3D;
   /** Pose de reposo del GLB (base de la mirada y estado al desmontar). */
   private readonly rest: RestPose[];
   /** Último valor escrito por el mixer en los nodos y morphs que también se tocan por código. */
@@ -153,6 +173,19 @@ export class PetAnimator {
   // Peticiones desde eventos: se aplican en `update`, justo antes de actualizar el mixer.
   private pendingHappy = false;
   private pendingRoomReaction = false;
+  private pendingEat = false;
+  private pendingRefuse = false;
+
+  // Comida.
+  private foodTarget = 0;
+  private food = 0;
+  private eatingUntil = -1;
+  private shakeStartAt = -1;
+  private pamperUntil = -1;
+
+  // Sueño.
+  private sleeping = false;
+  private pendingSleep: boolean | null = null;
 
   // Estado de la mirada.
   private pointerX = 0;
@@ -190,7 +223,7 @@ export class PetAnimator {
 
   // Zona de la mascota en pantalla (para distinguir caricias de otros gestos).
   private petScreen = { x: 0, y: 0, rx: 1, ry: 1 };
-  private readonly baseShadow: { x: number; y: number; opacity: number };
+  private baseShadow: { x: number; y: number; opacity: number };
 
   constructor(options: PetAnimatorOptions) {
     this.options = options;
@@ -205,11 +238,20 @@ export class PetAnimator {
     this.ears = pair('Oreja_D', 'Oreja_I');
     this.eyes = pair('Ojo_D', 'Ojo_I');
     this.mouth = [];
-    byName('Boca')?.traverse((object) => {
+    const mouthNode = byName('Boca');
+    this.mouthNode = mouthNode;
+    mouthNode?.traverse((object) => {
       const mesh = object as Mesh;
       const open = mesh.morphTargetDictionary?.Abierta;
-      if (mesh.isMesh && open !== undefined) this.mouth.push({ mesh, open });
+      if (mesh.isMesh && open !== undefined) {
+        this.mouth.push({ mesh, open, sad: mesh.morphTargetDictionary?.Triste });
+      }
     });
+    const mouthMesh = mouthNode as Mesh | undefined;
+    if (mouthMesh?.isMesh) {
+      mouthMesh.geometry.computeBoundingBox();
+      mouthMesh.geometry.boundingBox?.getCenter(this.mouthAnchor);
+    }
     this.rest = [...this.irises, ...this.lids, ...this.ears].map((node) => ({
       node,
       quaternion: node.quaternion.clone(),
@@ -240,11 +282,12 @@ export class PetAnimator {
       this.sadAction.clampWhenFinished = true;
       this.sadAction.setEffectiveWeight(0).play();
     }
-    for (const key of ['blink', 'lookAround', 'happy', 'ears'] as const) {
+    for (const key of ['blink', 'lookAround', 'happy', 'ears', 'eat', 'sleep'] as const) {
       const found = clip(CLIPS[key]);
       if (!found) continue;
       const action = this.mixer.clipAction(found).setLoop(LoopOnce, 1);
-      action.clampWhenFinished = key === 'happy' || key === 'lookAround';
+      if (key === 'eat') action.setLoop(LoopRepeat, EAT_REPETITIONS);
+      action.clampWhenFinished = key === 'happy' || key === 'lookAround' || key === 'sleep';
       this.actions[key] = action;
     }
 
@@ -270,11 +313,50 @@ export class PetAnimator {
     this.moodTarget = { sad: clamp(mood.sad), tired: clamp(mood.tired), cheer: clamp(mood.cheer) };
   }
 
+  /** Tamaño base de la sombra (cambia con el peso). */
+  setShadowBase(x: number, y: number) {
+    this.baseShadow = { ...this.baseShadow, x, y };
+  }
+
+  /** Cercanía de la comida que se arrastra (0–1), o null al soltarla. */
+  setFoodProximity(proximity: number | null) {
+    this.foodTarget = proximity === null ? 0 : Math.min(1, Math.max(0, proximity));
+  }
+
+  /** Se come lo que le han dado (clip «Comer»). */
+  eat() {
+    this.pendingEat = true;
+  }
+
+  /** Niega con la cabeza (no quiere comer, no tiene sueño…). */
+  refuse() {
+    this.pendingRefuse = true;
+  }
+
+  /** Le están mimando (jabón, cepillo…): cara de gusto un momento, sin recompensa. */
+  pamper() {
+    this.pamperUntil = performance.now() / 1000 + 0.6;
+    this.lastInteractionAt = performance.now() / 1000;
+  }
+
+  /** Saltito de alegría (baño terminado, récord…). */
+  celebrate() {
+    if (!this.sleeping) this.pendingHappy = true;
+  }
+
+  /** Dormir o despertar (los cambios se aplican en el siguiente fotograma). */
+  setSleeping(sleeping: boolean) {
+    if (sleeping !== this.sleeping) this.pendingSleep = sleeping;
+  }
+
   /** Hay movimiento rápido en curso: conviene dibujar a 60 FPS (si no, basta con 30). */
   isBusy(): boolean {
     const now = performance.now() / 1000;
     return (
       now - this.lastPointerAt < FOLLOW_SECONDS ||
+      this.eatingUntil > now ||
+      this.shakeStartAt >= 0 ||
+      this.food > 0.01 ||
       this.interaction !== null ||
       this.petWeight > 0.01 ||
       this.happyActive ||
@@ -311,7 +393,7 @@ export class PetAnimator {
     this.lastPetMoveAt = now;
     this.lastInteractionAt = now;
     this.leanTarget = Math.max(-1, Math.min(1, (x - this.petScreen.x) / this.petScreen.rx));
-    if (now - this.lastHeartAt > 0.42) {
+    if (!this.sleeping && now - this.lastHeartAt > 0.42) {
       this.lastHeartAt = now;
       this.options.onHeart?.(x, y - 12);
     }
@@ -342,7 +424,7 @@ export class PetAnimator {
     const now = performance.now() / 1000;
     const isTap =
       !interaction.petting && interaction.travel < 14 && now - interaction.startedAt < 0.5;
-    if (isTap) {
+    if (isTap && !this.sleeping) {
       this.pendingHappy = true;
       this.options.onHeart?.(x, y - 16);
     }
@@ -383,6 +465,8 @@ export class PetAnimator {
     for (const { mesh } of this.mouth) mesh.morphTargetInfluences?.fill(0);
     this.options.motion.position.y = 0;
     this.options.motion.rotation.z = 0;
+    this.options.motion.rotation.y = 0;
+    petPose.ready = false;
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -424,7 +508,9 @@ export class PetAnimator {
     mood.tired = damp(mood.tired, this.moodTarget.tired, 0.8, dt);
     mood.cheer = damp(mood.cheer, this.moodTarget.cheer, 0.8, dt);
     this.sadAction?.setEffectiveWeight(mood.sad);
-    if (this.actions.breath) this.actions.breath.timeScale = 1 - 0.35 * mood.tired;
+    if (this.actions.breath) {
+      this.actions.breath.timeScale = this.sleeping ? 0.55 : 1 - 0.35 * mood.tired;
+    }
     if (this.actions.blink) this.actions.blink.timeScale = 1 - 0.4 * mood.tired;
   }
 
@@ -432,6 +518,69 @@ export class PetAnimator {
     const { reducedMotion } = this.options;
     const following = now - this.lastPointerAt < FOLLOW_SECONDS;
     const { sad, tired, cheer } = this.mood;
+
+    // Dormir / despertar.
+    if (this.pendingSleep !== null) {
+      const asleep = this.pendingSleep;
+      this.pendingSleep = null;
+      this.sleeping = asleep;
+      const sleep = this.actions.sleep;
+      if (asleep) {
+        this.pendingHappy = false;
+        this.pendingEat = false;
+        this.actions.happy?.stop();
+        this.actions.eat?.stop();
+        this.happyActive = false;
+        this.happyFadingUntil = -1;
+        this.hopStartAt = -1;
+        this.stopLookAround(now);
+        sleep?.stop();
+        sleep
+          ?.reset()
+          .setEffectiveWeight(1)
+          .fadeIn(reducedMotion ? 0.05 : 1.2)
+          .play();
+      } else {
+        sleep?.fadeOut(reducedMotion ? 0.05 : 0.8);
+        this.play('ears');
+        this.nextBlinkAt = now + 0.9;
+        this.secondBlinkAt = now + 1.25;
+        this.lastInteractionAt = now;
+      }
+    }
+    if (this.sleeping) {
+      // Dormida: sin parpadeos, miradas, orejas espontáneas ni saltos.
+      this.pendingHappy = false;
+      this.pendingRoomReaction = false;
+      this.nextBlinkAt = Math.max(this.nextBlinkAt, now + 1);
+      this.nextGlanceAt = Math.max(this.nextGlanceAt, now + 1);
+      this.nextEarsAt = Math.max(this.nextEarsAt, now + 1);
+      this.nextCheerAt = Math.max(this.nextCheerAt, now + 1);
+      this.nextLookAroundAt = Math.max(this.nextLookAroundAt, now + 5);
+      return;
+    }
+
+    // Comer: el clip «Comer» (boca y cuerpo) se repite para masticar.
+    if (this.pendingEat) {
+      this.pendingEat = false;
+      this.lastInteractionAt = now;
+      const eat = this.actions.eat;
+      if (eat) {
+        this.actions.happy?.stop();
+        this.happyActive = false;
+        this.happyFadingUntil = -1;
+        eat.stop();
+        eat.reset().setEffectiveWeight(1).fadeIn(0.1).play();
+        this.eatingUntil = now + eat.getClip().duration * EAT_REPETITIONS;
+      }
+      this.nextBlinkAt = now + 0.1;
+    }
+    if (this.pendingRefuse) {
+      this.pendingRefuse = false;
+      this.lastInteractionAt = now;
+      if (!reducedMotion) this.shakeStartAt = now;
+      this.play('ears');
+    }
 
     // Parpadeo natural a intervalos aleatorios (a veces doble).
     if (now >= this.nextBlinkAt) {
@@ -571,6 +720,24 @@ export class PetAnimator {
       rx: Math.max(Math.abs(edge.x - center.x), 1),
       ry: Math.max(Math.abs(edge.y - center.y), 1),
     };
+
+    // Posición en pantalla para la interfaz (soltar comida en la boca, bocadillos, «Zzz»…).
+    petPose.center.x = this.petScreen.x;
+    petPose.center.y = this.petScreen.y;
+    petPose.rx = this.petScreen.rx;
+    petPose.ry = this.petScreen.ry;
+    const mouth = this.mouthNode
+      ? this.projectToScreen(
+          this.mouthNode.localToWorld(this.tmpVec.copy(this.mouthAnchor)),
+          camera,
+          viewport,
+        )
+      : this.petScreen;
+    petPose.mouth.x = mouth.x;
+    petPose.mouth.y = mouth.y;
+    petPose.head.x = this.petScreen.x;
+    petPose.head.y = this.petScreen.y - this.petScreen.ry * 0.95;
+    petPose.ready = true;
   }
 
   private isOverPet(x: number, y: number) {
@@ -580,7 +747,7 @@ export class PetAnimator {
 
   private applyGaze(now: number, dt: number, camera: Camera, viewport: Viewport) {
     if (this.irises.length === 0) return;
-    const following = now - this.lastPointerAt < FOLLOW_SECONDS;
+    const following = !this.sleeping && now - this.lastPointerAt < FOLLOW_SECONDS;
     let rate = now - this.lastSaccadeAt < 0.25 ? 24 : 7;
 
     if (following) {
@@ -618,7 +785,7 @@ export class PetAnimator {
   /** Caricias y ánimo: párpados, boca y orejas (sin anular un parpadeo en curso). */
   private applyExpression(now: number, dt: number) {
     const gesture = this.interaction?.petting === true;
-    const petting = gesture && now - this.lastPetMoveAt < 0.5;
+    const petting = (gesture && now - this.lastPetMoveAt < 0.5) || now < this.pamperUntil;
     this.petWeight = damp(this.petWeight, petting ? 1 : 0, petting ? 7 : 3.5, dt);
     this.leanTarget = petting ? this.leanTarget : 0;
 
@@ -626,7 +793,7 @@ export class PetAnimator {
     if (!gesture) {
       this.petSince = -1;
       this.pettedReported = false;
-    } else if (petting) {
+    } else if (petting && now >= this.pamperUntil) {
       if (this.petSince < 0) this.petSince = now;
       if (!this.pettedReported && now - this.petSince >= PETTED_AFTER_SECONDS) {
         this.pettedReported = true;
@@ -649,11 +816,16 @@ export class PetAnimator {
         lid.quaternion.setFromAxisAngle(X_AXIS, Math.max(current, lidAngle));
       }
     }
-    // Boca contenta al acariciar.
-    if (weight > 0.001) {
-      for (const { mesh, open } of this.mouth) {
-        const influences = mesh.morphTargetInfluences;
-        if (influences) influences[open] = Math.max(influences[open], weight * CONTENT_MOUTH);
+    // Boca: contenta al acariciar, abierta con la comida delante, triste al negar.
+    this.food = damp(this.food, this.foodTarget, this.foodTarget > this.food ? 10 : 5, dt);
+    const shaking = this.shakeStartAt >= 0 ? 1 : 0;
+    const open = Math.max(weight * CONTENT_MOUTH, this.food ** 1.4 * FOOD_MOUTH);
+    if (open > 0.001 || shaking) {
+      for (const mouth of this.mouth) {
+        const influences = mouth.mesh.morphTargetInfluences;
+        if (!influences) continue;
+        influences[mouth.open] = Math.max(influences[mouth.open], open * (1 - shaking));
+        if (shaking && mouth.sad !== undefined) influences[mouth.sad] = 0.8;
       }
     }
     // Orejas hacia fuera: relajadas al acariciar o caídas de cansancio.
@@ -676,10 +848,19 @@ export class PetAnimator {
       else if (progress > 0) hop = HOP_HEIGHT * 4 * progress * (1 - progress);
     }
 
+    // Niega con la cabeza: oscilación que se apaga.
+    let shake = 0;
+    if (this.shakeStartAt >= 0) {
+      const progress = (now - this.shakeStartAt) / SHAKE_SECONDS;
+      if (progress >= 1) this.shakeStartAt = -1;
+      else shake = Math.sin(progress * SHAKE_SECONDS * SHAKE_SPEED) * SHAKE_ANGLE * (1 - progress);
+    }
+
     // Se inclina un poco hacia la mano que la acaricia.
     this.lean = damp(this.lean, -this.leanTarget * MAX_LEAN * this.petWeight, 6, dt);
     motion.position.y = hop;
     motion.rotation.z = this.lean;
+    motion.rotation.y = shake;
 
     if (shadow) {
       const lift = hop / HOP_HEIGHT;

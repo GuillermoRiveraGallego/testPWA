@@ -1,5 +1,7 @@
-import { useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
+import { sfx } from '../audio/sfx';
 import { useAuth } from '../auth';
+import { SoundIcon } from './icons/GameIcons';
 
 /** Nombre visible del jugador. De momento es su correo (todavía no hay perfiles). */
 function displayName(metadata: Record<string, unknown> | undefined, email: string | undefined) {
@@ -12,6 +14,7 @@ export function AccountMenu() {
   const { user, online, verified, signOut } = useAuth();
   const [open, setOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
+  const muted = useSyncExternalStore(sfx.subscribe, sfx.isMuted);
 
   const name = user ? displayName(user.user_metadata, user.email) : 'Jugador';
   const initial = name.charAt(0).toUpperCase();
@@ -63,9 +66,29 @@ export function AccountMenu() {
             </p>
             <button
               type="button"
+              role="switch"
+              aria-checked={!muted}
+              onClick={() => {
+                sfx.setMuted(!muted);
+                if (muted) sfx.play('tap');
+              }}
+              className="font-rounded mt-4 flex h-11 w-full items-center gap-2 rounded-2xl bg-stone-100 px-3 text-sm font-bold text-stone-700 transition active:scale-[0.98]"
+            >
+              <SoundIcon muted={muted} className="size-5 text-[#8C6DF0]" />
+              <span className="flex-1 text-left">Sonido</span>
+              <span
+                className={`relative h-6 w-10 rounded-full transition-colors ${muted ? 'bg-stone-300' : 'bg-[#8C6DF0]'}`}
+              >
+                <span
+                  className={`absolute top-0.5 size-5 rounded-full bg-white shadow transition-[left] ${muted ? 'left-0.5' : 'left-[18px]'}`}
+                />
+              </span>
+            </button>
+            <button
+              type="button"
               onClick={() => void handleSignOut()}
               disabled={signingOut}
-              className="font-rounded mt-4 h-11 w-full rounded-2xl bg-stone-800 text-sm font-bold text-white shadow-[0_4px_0_#1c1917] transition active:translate-y-0.5 active:shadow-[0_2px_0_#1c1917] disabled:opacity-60"
+              className="font-rounded mt-2 h-11 w-full rounded-2xl bg-stone-800 text-sm font-bold text-white shadow-[0_4px_0_#1c1917] transition active:translate-y-0.5 active:shadow-[0_2px_0_#1c1917] disabled:opacity-60"
             >
               {signingOut ? 'Cerrando sesión…' : 'Cerrar sesión'}
             </button>

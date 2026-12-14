@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import { CanvasTexture, SRGBColorSpace, type Group, type Mesh } from 'three';
+import { AccessoryRig } from './accessories';
+import { DirtSystem, FoamSystem } from './bathFx';
+import { BodyShape } from './bodyShape';
 import { PetAnimator } from './PetAnimator';
 import { petEvents } from './petEvents';
 import type { CharacterModel } from './useCharacterModel';
@@ -43,8 +46,11 @@ function createShadowTexture() {
 export function Character({ model }: { model: CharacterModel }) {
   const motionRef = useRef<Group>(null);
   const shadowRef = useRef<Mesh>(null);
+  const zoneRef = useRef<Mesh>(null);
   const animatorRef = useRef<PetAnimator | null>(null);
   const invalidate = useThree((state) => state.invalidate);
+  const getThree = useThree((state) => state.get);
+  const fxRef = useRef<{ foam: FoamSystem; dirt: DirtSystem; rig: AccessoryRig } | null>(null);
   const shadowTexture = useMemo(() => createShadowTexture(), []);
   const { width, height } = model.dimensions;
 
@@ -65,7 +71,48 @@ export function Character({ model }: { model: CharacterModel }) {
       onPetted: () => petEvents.emit({ type: 'petted' }),
     });
     animator.setMood(petEvents.getMood());
+    animator.setSleeping(petEvents.getSleeping());
     animatorRef.current = animator;
+
+    // Peso: forma del cuerpo. La sombra y la zona táctil se ensanchan con él.
+    const body = new BodyShape(model.scene);
+    const shadow = shadowRef.current;
+    const zone = zoneRef.current;
+    const baseShadow = shadow ? shadow.scale.clone() : null;
+    const baseZone = zone ? zone.scale.clone() : null;
+    // Baño: espuma y suciedad sobre el cuerpo.
+    const bodyMesh = model.scene.getObjectByName('Cuerpo') as Mesh | undefined;
+    const root = model.scene.getObjectByName('Gatito') ?? model.scene;
+    const fx = bodyMesh
+      ? {
+          foam: new FoamSystem(root, bodyMesh),
+          dirt: new DirtSystem(root, bodyMesh),
+          // Accesorios (sombreros, gafas, collares…) sobre los nodos del personaje.
+          rig: new AccessoryRig(root),
+        }
+      : null;
+    fxRef.current = fx;
+    fx?.dirt.setAmount(petEvents.getDirt());
+    let lastFoam = -1;
+    const reportFoam = () => {
+      const count = fx?.foam.alive() ?? 0;
+      if (count === lastFoam) return;
+      lastFoam = count;
+      petEvents.emit({ type: 'foam', count });
+    };
+
+    const applyShape = (shape: number) => {
+      body.setShape(shape);
+      fx?.dirt.relayout();
+      fx?.rig.relayout();
+      const factor = body.widthFactor();
+      if (zone && baseZone) zone.scale.set(baseZone.x * factor, baseZone.y, baseZone.z * factor);
+      if (shadow && baseShadow)
+        animator.setShadowBase(baseShadow.x * factor, baseShadow.y * factor);
+      invalidate();
+    };
+    applyShape(petEvents.getShape());
+    fx?.rig.setEquipment(petEvents.getEquipment());
 
     // Los ojos siguen al dedo o al cursor en cualquier parte de la pantalla.
     const onMove = (event: PointerEvent) =>
@@ -80,6 +127,33 @@ export function Character({ model }: { model: CharacterModel }) {
     const unsubscribe = petEvents.subscribe((event) => {
       if (event.type === 'room-change') animator.reactToRoomChange();
       else if (event.type === 'mood') animator.setMood(event.mood);
+      else if (event.type === 'shape') applyShape(event.shape);
+      else if (event.type === 'food-near') animator.setFoodProximity(event.proximity);
+      else if (event.type === 'eat') animator.eat();
+      else if (event.type === 'refuse') animator.refuse();
+      else if (event.type === 'celebrate') animator.celebrate();
+      else if (event.type === 'sleep') animator.setSleeping(event.sleeping);
+      else if (event.type === 'dirt') fx?.dirt.setAmount(event.amount);
+      else if (event.type === 'equipment') {
+        fx?.rig.setEquipment(event.equipment);
+        invalidate();
+      } else if (
+        fx &&
+        (event.type === 'soap' || event.type === 'rinse' || event.type === 'foam-clear')
+      ) {
+        const { camera, gl } = getThree();
+        const canvas = gl.domElement.getBoundingClientRect();
+        const now = performance.now() / 1000;
+        if (event.type === 'soap') {
+          if (fx.foam.soapAt(event.x, event.y, camera, canvas, now)) animator.pamper();
+        } else if (event.type === 'rinse') {
+          fx.foam.rinseAt(event.x, event.y, event.radius, camera, canvas, now);
+        } else {
+          fx.foam.clear(now);
+        }
+        reportFoam();
+        invalidate();
+      }
     });
 
     // Bucle de dibujo adaptativo: 30 FPS en reposo y 60 mientras hay interacción. El navegador
@@ -88,7 +162,9 @@ export function Character({ model }: { model: CharacterModel }) {
     let last = 0;
     const tick = (time: number) => {
       frame = requestAnimationFrame(tick);
-      const interval = 1000 / (animator.isBusy() ? ACTIVE_FPS : IDLE_FPS);
+      if (petEvents.isScenePaused()) return;
+      const busy = animator.isBusy() || fx?.foam.isAnimating() || fx?.rig.isAnimating();
+      const interval = 1000 / (busy ? ACTIVE_FPS : IDLE_FPS);
       if (time - last >= interval - 2) {
         last = time;
         invalidate();
@@ -104,13 +180,24 @@ export function Character({ model }: { model: CharacterModel }) {
       window.removeEventListener('pointercancel', onCancel);
       unsubscribe();
       animator.dispose();
+      fx?.foam.dispose();
+      fx?.dirt.dispose();
+      fx?.rig.dispose();
+      fxRef.current = null;
+      body.dispose();
       animatorRef.current = null;
     };
-  }, [model, width, height, invalidate]);
+  }, [model, width, height, invalidate, getThree]);
 
   useFrame((state, delta) => {
     const { size, camera } = state;
     animatorRef.current?.update(delta, camera, size);
+    const fx = fxRef.current;
+    if (fx) {
+      fx.foam.update(performance.now() / 1000);
+      fx.rig.update(performance.now() / 1000);
+      fx.dirt.setCover(Math.min(1, fx.foam.alive() / 10));
+    }
   });
 
   const handlePointerDown = (event: ThreeEvent<PointerEvent>) => {
@@ -127,6 +214,7 @@ export function Character({ model }: { model: CharacterModel }) {
         </group>
         {/* Zona táctil invisible (más barata y fiable que probar contra todas las mallas). */}
         <mesh
+          ref={zoneRef}
           scale={[width * 0.98, height, model.dimensions.depth]}
           onPointerDown={handlePointerDown}
           onPointerOver={() => (document.body.style.cursor = 'pointer')}

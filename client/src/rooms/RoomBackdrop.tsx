@@ -1,12 +1,13 @@
 import { memo, useState, type AnimationEvent, type ComponentType } from 'react';
 import type { RoomId } from '../game/rooms';
+import { lookFor, type SceneProps } from './roomLooks';
 import { BathroomScene } from './scenes/BathroomScene';
 import { BedroomScene } from './scenes/BedroomScene';
 import { GamesScene } from './scenes/GamesScene';
 import { KitchenScene } from './scenes/KitchenScene';
 import { ShopScene } from './scenes/ShopScene';
 
-const SCENES: Record<RoomId, ComponentType> = {
+const SCENES: Record<RoomId, ComponentType<SceneProps>> = {
   kitchen: KitchenScene,
   bathroom: BathroomScene,
   games: GamesScene,
@@ -14,11 +15,20 @@ const SCENES: Record<RoomId, ComponentType> = {
   shop: ShopScene,
 };
 
+/** Estilo y decoración elegidos para cada habitación (ids del catálogo). */
+export type RoomAppearance = Partial<Record<RoomId, { style?: string; decor?: string }>>;
+
+interface RoomBackdropProps {
+  room: RoomId;
+  appearance: RoomAppearance;
+}
+
 /**
- * Fondo de la habitación actual. Al cambiar, la nueva aparece encima con un fundido y la anterior
- * se desmonta al terminar: nunca hay más de dos habitaciones montadas.
+ * Fondo de la habitación actual, con su estilo y su decoración. Al cambiar de habitación, la
+ * nueva aparece encima con un fundido y la anterior se desmonta al terminar: nunca hay más de dos
+ * habitaciones montadas.
  */
-export const RoomBackdrop = memo(function RoomBackdrop({ room }: { room: RoomId }) {
+export const RoomBackdrop = memo(function RoomBackdrop({ room, appearance }: RoomBackdropProps) {
   const [current, setCurrent] = useState(room);
   const [previous, setPrevious] = useState<RoomId | null>(null);
 
@@ -39,13 +49,15 @@ export const RoomBackdrop = memo(function RoomBackdrop({ room }: { room: RoomId 
       {layers.map((id) => {
         const Scene = SCENES[id];
         const entering = id === current && layers.length > 1;
+        const { style, decor } = appearance[id] ?? {};
         return (
           <div
             key={id}
+            data-room-style={style ?? 'default'}
             className={`absolute inset-0 ${entering ? 'animate-room-in motion-reduce:animate-none' : ''}`}
             onAnimationEnd={entering ? handleEntered : undefined}
           >
-            <Scene />
+            <Scene look={lookFor(id, style)} decor={decor} />
           </div>
         );
       })}

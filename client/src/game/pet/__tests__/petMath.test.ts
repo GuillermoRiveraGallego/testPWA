@@ -9,12 +9,22 @@ import {
   petRewardRemainingMs,
   projectNeeds,
 } from '../petMath.ts';
-import type { NeedValues, PetSnapshot } from '../petTypes.ts';
+import type { NeedValues, PetRules, PetSnapshot } from '../petTypes.ts';
 import { FakeClock } from './fakes.ts';
 
 const HOUR = 3_600_000;
 const RATES: NeedValues = { hunger: 4, hygiene: 3, happiness: 2.5, energy: 3.5 };
 const FULL: NeedValues = { hunger: 100, hygiene: 100, happiness: 100, energy: 100 };
+const RULES: PetRules = {
+  decayPerHour: RATES,
+  petReward: { amount: 5, cooldownSeconds: 600 },
+  nextLevelExperience: 100,
+  maxLevel: 99,
+  levelUpCoinsNext: 60,
+  weight: { min: 3, max: 12, ideal: 5, lossPerHour: 0.008 },
+  feedFullThreshold: 95,
+  sleep: { energyPerHour: 12.5, decayFactor: 0.5, maxEnergyToSleep: 90 },
+};
 
 function snapshot(clock: FakeClock, overrides: Partial<PetSnapshot> = {}): PetSnapshot {
   return {
@@ -30,14 +40,16 @@ function snapshot(clock: FakeClock, overrides: Partial<PetSnapshot> = {}): PetSn
       createdAt: '',
       updatedAt: '',
       lastInteractionAt: '',
+      sleepingSinceMs: null,
     },
     serverNowMs: 1_000_000,
-    rules: {
-      decayPerHour: RATES,
-      petReward: { amount: 5, cooldownSeconds: 600 },
-      nextLevelExperience: 100,
-    },
+    rules: RULES,
     petRewardAvailableAtMs: null,
+    inventory: {},
+    equipment: {},
+    records: {},
+    minigames: {},
+    minigameToday: { coins: 0, experience: 0, coinCap: 400, experienceCap: 300 },
     receivedAtMonotonicMs: clock.monotonicNow(),
     receivedAtWallMs: clock.wallNow(),
     ...overrides,

@@ -20,6 +20,8 @@ const PROTECTED = new Set([
   '.pages-manifest.json',
   '.prettierignore',
   '.prettierrc.json',
+  '.claude',
+  'PROGRESS.md',
   'client',
   'dist',
   'eslint.config.js',

@@ -32,7 +32,7 @@ Desde el móvil en la misma wifi: `http://<IP-del-PC>:5173/testPWA/`.
 | `pnpm lint`           | ESLint                                                              |
 | `pnpm format`         | Formatea con Prettier                                               |
 | `pnpm format:check`   | Comprueba el formato                                                |
-| `pnpm test`           | Pruebas de la lógica de la mascota (test runner de Node)            |
+| `pnpm test`           | Pruebas (lógica del juego y accesorios 3D, test runner de Node)     |
 | `pnpm check`          | `typecheck` + `lint` + `format:check` + `test`                      |
 | `pnpm icons`          | Regenera los iconos de la PWA a partir del PNG del personaje        |
 | `pnpm supabase:check` | Comprueba la conexión con Supabase usando `.env.local`              |
@@ -55,17 +55,32 @@ client/                          Código fuente de la app (raíz de Vite)
     App.tsx                      Elige la pantalla según la sesión (arranque, acceso o juego)
     auth/                        Autenticación: AuthProvider (estado de sesión), arranque, validación y mensajes de error
     screens/                     Pantallas: arranque (BootScreen), acceso (AuthScreen) y juego (GameScreen)
-    components/                  Interfaz: AppShell, carga, respaldo, menú de cuenta, aviso sin conexión, corazones, título de habitación
-    components/hud/              Barra superior: nivel y experiencia, monedas, cuenta y necesidades
+    components/                  Interfaz: AppShell, carga, respaldo, menú de cuenta (con sonido), aviso sin conexión, corazones,
+                                 título de habitación, herramientas por habitación (RoomPanel), suciedad, sueño y fondo personalizado
+    components/hud/              Barra superior: nivel y experiencia (con hoja de progreso), monedas, cuenta y necesidades
+    components/kitchen/          Cocina: bandeja de comida arrastrable, despensa y peso
+    components/bathroom/         Baño: jabón y ducha
+    components/bedroom/          Dormitorio: interruptor de la luz
+    components/games/            Sala de juegos (elegir minijuego)
+    components/minigames/        Minijuegos: Memoria, Atrapa la comida, Saltos y la pantalla de partida
+    components/shop/             Tienda por categorías, tarjetas de artículos y vista previa
+    components/ui/               Botón con volumen, hoja inferior, avisos, bocadillos, partículas y celebración de nivel
     components/nav/              Navegación inferior entre habitaciones
     components/icons/            Iconos del juego (SVG propios, estilo común)
-    game/                        Datos del juego: habitaciones (rooms.ts) y presentación de las necesidades (needs.ts)
-    game/pet/                    Lógica de la mascota (sin React): estado, cálculos, copia local, proveedor y hooks
+    game/                        Datos del juego: habitaciones, necesidades, mensajes de error, acciones y vista previa de la tienda
+    game/pet/                    Lógica de la mascota (sin React): estado, acciones, cálculos, copia local, proveedor y hooks
+    game/catalog/                Catálogo (lo define el servidor) con copia local
+    game/items/                  Dibujos de comida, accesorios, decoración y estilos (SVG propios)
     game/pet/__tests__/          Pruebas (`pnpm test`) con un servidor falso que replica el SQL
-    rooms/                       Habitaciones en CSS/SVG: base común, colocación (roomLayout.ts) y una escena por habitación
+    rooms/                       Habitaciones en CSS/SVG: base común, colocación (roomLayout.ts), una escena por habitación,
+                                 estilos (roomLooks.ts) y decoración (RoomDecor.tsx)
     hooks/                       Hooks reutilizables (estado de conexión)
     scene/                       Escena 3D: Canvas, cámara con encuadre automático, iluminación y sombra
-    character/                   Personaje: carga/normalización del GLB, componente, animador (PetAnimator, con ánimo) y eventos
+    character/                   Personaje: carga/normalización del GLB, componente, animador (PetAnimator), forma del cuerpo
+                                 según el peso (bodyShape.ts), espuma y suciedad (bathFx.ts), accesorios 3D (accessories.ts),
+                                 posición en pantalla (petPose.ts) y eventos
+    audio/sfx.ts                 Sonidos generados con Web Audio (sin archivos) y silencio
+    ui/                          Avisos y partículas (DOM, sin re-render)
     config/app.ts                Nombre, colores y base path (compartido con vite.config.ts)
     config/pwa.ts                Manifest y service worker (vite-plugin-pwa)
     pwa/registerServiceWorker.ts Registro del SW y comprobación de actualizaciones
@@ -75,13 +90,14 @@ client/                          Código fuente de la app (raíz de Vite)
     utils/                       Detección de WebGL y bloqueo de gestos de zoom en iOS
 supabase/
   migrations/                    Migraciones SQL (se aplican con la CLI de Supabase)
-  tests/pets_verify.sql          Verificación de la migración (dentro de una transacción con ROLLBACK)
+  tests/*_verify.sql             Verificación de cada migración (dentro de una transacción con ROLLBACK)
 scripts/
   generate-icons.mjs             Genera los iconos desde el PNG del personaje
   copy-draco.mjs                 Copia el decodificador Draco de three a client/public/draco/
   check-supabase.mjs             Comprueba la conexión con Supabase (`pnpm supabase:check`)
   spa-fallback.mjs               Post-build: 404.html y .nojekyll
   publish-root.mjs               Copia dist/ a la raíz del repo
+  resume-claude.ps1              Reanudar el desarrollo con Claude Code (ver PROGRESS.md)
 index.html, 404.html, assets/,   Build publicado (lo genera `pnpm run deploy`; no se edita a mano)
 icons/, sw.js, …  .pages-manifest.json
 ```
@@ -117,13 +133,19 @@ Cada fotograma se restaura lo que escribió el mixer en el fotograma anterior an
 
 **Ánimo** según las necesidades: triste (clip `Triste` del GLB filtrado a boca, orejas y postura, con párpados algo caídos y mirada baja), cansada (párpados pesados, orejas caídas, respiración y parpadeos más lentos) y alegre (más movimiento de orejas y algún saltito espontáneo).
 
-Clips del GLB aún sin usar, reservados para alimentos y descanso: `Comer`, `Sorpresa`, `Dormir`.
+**Comer** (clip `Comer`, dos veces), **negar con la cabeza** (no quiere comer, no tiene sueño), **boca que se abre** al acercarle comida, **cara de gusto** al enjabonarla y **dormir** (clip `Dormir`, respiración lenta, sin parpadeos ni miradas; al despertar mueve las orejas). El clip `Sorpresa` queda libre.
+
+**Peso visible** (`character/bodyShape.ts`): solo se deforma la malla `Cuerpo` (copia de su geometría, por vértices y con un perfil que engorda sobre todo la tripa). Ojos, orejas, boca y bigotes no se deforman: se desplazan con la superficie. La sombra y la zona táctil se ensanchan con ella.
+
+**Accesorios 3D** (`character/accessories.ts`): sombreros, coronas, lazos, gafas, pajarita, collar y bufanda con geometrías de three.js, hijos de `Gatito` (siguen las animaciones) y colocados respecto a la coronilla, los nodos `Ojo_D/I` y el contorno real del cuerpo; se recolocan al cambiar el peso.
 
 ### Interfaz del juego
 
-- **Barra superior**: nombre de la mascota, nivel y experiencia, monedas (el «+» lleva a la Tienda), cuenta y las cuatro necesidades (hambre, higiene, felicidad, energía) con anillos de progreso que cambian suavemente; una necesidad baja (< 30 %) late en rojo. Datos reales de Supabase (ver «Mascota: persistencia y necesidades»).
+- **Barra superior**: nombre de la mascota, nivel y experiencia (al tocarla: progreso, premio del siguiente nivel y próximos desbloqueos), monedas (el «+» lleva a la Tienda), cuenta (con el interruptor de sonido) y las cuatro necesidades con anillos que cambian suavemente; una necesidad baja (< 30 %) late en rojo. Los «+N» aparecen cuando el servidor confirma una recompensa.
 - **Navegación inferior**: Cocina, Baño, Juegos, Dormitorio y Tienda, cada una con su color; el botón activo se eleva y se rellena.
-- **Habitaciones** (`src/rooms/`): solo CSS y SVG propios, sin imágenes externas. Pared con papel pintado, suelo en perspectiva, muebles y un detalle animado (vapor, burbujas, estrellas, destellos). Al cambiar, la nueva aparece con un fundido; nunca hay más de dos montadas.
+- **Habitaciones** (`src/rooms/`): solo CSS y SVG propios, sin imágenes externas. Pared con papel pintado, suelo en perspectiva, muebles y un detalle animado (vapor, burbujas, estrellas, destellos). Al cambiar, la nueva aparece con un fundido; nunca hay más de dos montadas. Cada una puede tener un estilo y una decoración comprados.
+- **Herramientas de cada habitación**: cocina (comida), baño (jabón y ducha), juegos (minijuegos), dormitorio (luz) y tienda.
+- **Sonido**: efectos suaves generados con Web Audio; se silencian en el menú de la cuenta (se recuerda en el dispositivo).
 
 ## PWA
 
@@ -270,7 +292,8 @@ Cada jugador tiene **una mascota** guardada en Supabase. El servidor es la únic
   | Felicidad                       | −2,5 por hora (de 100 a 0 en 40 h)                                                      |
   | Energía                         | −3,5 por hora (de 100 a 0 en ~29 h)                                                     |
   | Caricia                         | +5 de felicidad, como mucho una vez cada 10 minutos                                     |
-  | Experiencia para subir de nivel | nivel × 100                                                                             |
+  | Experiencia para subir de nivel | 60 + 40 × nivel (nivel 1: 100, nivel 2: 140…), máximo nivel 99                          |
+  | Premio por subir de nivel       | 40 + 10 × nuevo nivel monedas (nivel 2: 60)                                             |
 
 ### Deterioro sin procesos en segundo plano
 
@@ -303,8 +326,76 @@ npx supabase db advisors --remote                # avisos de seguridad y rendimi
 
 ### Pruebas
 
-- `pnpm test`: lógica del cliente (creación, persistencia, aislamiento de la copia local, deterioro, límites, reconexión, reloj manipulado, acciones simultáneas desde dos dispositivos y respuestas desordenadas) contra un servidor falso con la misma semántica que el SQL.
-- `supabase/tests/pets_verify.sql`: reglas de la base de datos (creación idempotente, RLS, permisos, restricciones, deterioro, caricias), dentro de una transacción que se deshace.
+- `pnpm test` (62 pruebas): lógica del cliente (creación, persistencia, copia local por jugador, deterioro, sueño por tramos, peso, reconexión, reloj manipulado, acciones simultáneas desde dos dispositivos, respuestas desordenadas, reintentos idempotentes, compras, comidas, baño, minijuegos, tienda) contra un servidor falso con la misma semántica que el SQL, y accesorios 3D.
+- `supabase/tests/*_verify.sql`: reglas de la base de datos de cada fase, dentro de una transacción que se deshace (no deja datos):
+
+  ```bash
+  for f in pets food_inventory hygiene sleep minigames shop; do
+    npx supabase db query --remote --yes --file supabase/tests/${f}_verify.sql
+  done
+  ```
+
+## Comida, inventario y peso (fase 5)
+
+- **Catálogo** (`public.catalog_items`, lectura con `get_catalog()`): 15 alimentos (y, desde la fase 9, accesorios, decoración y estilos) con precio, nivel mínimo y, en la comida, hambre, felicidad, energía, peso (kg) y experiencia. El cliente solo pone el dibujo.
+- **Inventario** (`public.inventory_items`, solo lectura propia). Una mascota nueva empieza con 3 manzanas, 1 pescado y 2 galletas (`starter_items`); las que ya existían también las recibieron.
+- **RPC**: `buy_item(p_item_id, p_quantity, p_request_id)` y `feed_pet(p_item_id, p_request_id)`. Si no se puede, la respuesta lo indica en `result.reason` sin cambiar nada: `not_enough_coins`, `level_locked`, `already_owned`, `stack_full`, `not_owned`, `full`, `sleeping`…
+- **Idempotencia**: cada acción lleva un `request_id` (uuid) del cliente; el servidor guarda el resultado (`private.action_requests`, 72 h). Si la red falla a mitad, el cliente reintenta una vez con el mismo id y recibe el resultado original: nunca se cobra ni se consume dos veces.
+- **Concurrencia**: todas las acciones bloquean la fila de la mascota; el inventario nunca baja de 0 (además, restricción en la tabla).
+- **Peso** (kg): sube con la comida, baja con los minijuegos y con el metabolismo (−0,008 kg/h), entre 3 y 12 kg. Se ve en la cocina («En forma», «Rellenita»…) y en el cuerpo 3D.
+- **Cocina**: la comida se arrastra hasta la boca (los ojos la siguen y la boca se abre) o se toca para dársela. Llena (hambre ≥ 95) niega con la cabeza: «¡Estoy llena!». La despensa compra ×1 o ×5.
+
+## Baño (fase 6)
+
+- Se frota el jabón sobre la mascota (o se toca para que lo haga solo): aparece espuma 3D donde se frota (raycasting sobre el cuerpo). Con bastante espuma, se aclara con la ducha. Al quitar toda la espuma, `wash_pet` deja la higiene al 100 %.
+- Recompensa (+4 XP, +3 felicidad) solo si estaba sucia de verdad (recupera ≥ 10 puntos). Casi limpia se lava sin premio; limpia: «¡Ya estaba limpia!».
+- Suciedad visible por debajo de 60 de higiene (manchas en el cuerpo) y, muy sucia, olor y una mosca.
+
+## Dormir (fase 7)
+
+- Apagar la luz del dormitorio la acuesta (solo si su energía es < 90): la habitación se oscurece poco a poco, clip `Dormir` y «Zzz». El estado se guarda en Supabase (`pets.sleeping_since`) y sigue durmiendo con la app cerrada.
+- **Velocidad de la energía (revisada)**: despierta −3,5/h (de 100 a 0 en ~28,5 h); dormida +12,5/h (de 0 a 100 en 8 h) y el resto de necesidades bajan a la mitad. Un día normal (16 h despierta, 8 h dormida) queda equilibrado; los minijuegos gastan 6 cada partida.
+- Se despierta sola al llenarse la energía (cálculo por tramos con la hora del servidor; consolidarlo por partes da lo mismo que de una vez) o al encender la luz.
+- Dormida no come, no se baña, no juega y las caricias no dan recompensa (lo comprueba el servidor).
+
+## Minijuegos, monedas y progresión (fase 8)
+
+| Juego                | Cómo se juega                                                          | Puntos                                              |
+| -------------------- | ---------------------------------------------------------------------- | --------------------------------------------------- |
+| **Memoria**          | Encontrar parejas; cada ronda más cartas y, desde la 5.ª, menos tiempo | 10 por pareja + racha (hasta +20) + tiempo sobrante |
+| **Atrapa la comida** | Mover a la mascota (dedo, ratón o flechas); 3 vidas; bombas            | 1 (chucherías 2, estrellas 5)                       |
+| **Saltos**           | Tocar o espacio para saltar (mantener: más alto); cada vez más rápido  | 10 por segundo + 20 por estrella                    |
+
+- **Sesiones de un solo uso**: `start_minigame` (gasta 6 de energía; dormida o cansada no) abre una sesión; `finish_minigame(p_session_id, p_score)` la cierra. Solo hay una activa por jugador.
+- **El cliente solo envía la puntuación**. El servidor rechaza puntuaciones imposibles para el tiempo jugado (puntos por segundo máximos de cada juego + margen), no premia partidas de menos de 8 s, caduca sesiones abandonadas y calcula las monedas (máximo 40 por partida) y la experiencia (máximo 25), con un **tope diario de 400 monedas y 300 de experiencia** jugando. Además da +6 de felicidad y −0,04 kg. Récord personal en `public.minigame_records`.
+- Reglas por juego en `private.minigame_rules` (ajustables con `update`).
+- Mientras se juega, la escena 3D se pausa (ahorra batería).
+
+## Tienda y personalización (fase 9)
+
+- **Secciones**: comida, accesorios (cabeza, cara, cuello), decoración (una por habitación) y estilos de habitación (8: menta, limón, rosa, océano, caramelo, espacial, atardecer, bosque). Muchos se desbloquean por nivel.
+- **Vista previa**: tocar el dibujo lo prueba sin comprar (la mascota se lo pone o se ve la habitación con él).
+- Lo comprado se pone solo; después se puede **poner y quitar** (`equip_item`, `unequip_slot`). La ranura la decide el catálogo y solo se equipa lo que se tiene (`public.equipped_items`, solo lectura propia). La personalización se guarda en Supabase y se ve en cualquier dispositivo.
+
+## Migraciones
+
+| Migración                           | Contenido                                                       |
+| ----------------------------------- | --------------------------------------------------------------- |
+| `20261211150000_pets.sql`           | Mascotas, necesidades, caricias                                 |
+| `20261212100000_food_inventory.sql` | Catálogo, inventario, peso, experiencia y niveles, idempotencia |
+| `20261213100000_hygiene.sql`        | Baño                                                            |
+| `20261214100000_sleep.sql`          | Sueño y acciones bloqueadas mientras duerme                     |
+| `20261215100000_minigames.sql`      | Reglas, sesiones y récords de minijuegos                        |
+| `20261216100000_shop.sql`           | Accesorios, decoración, estilos y equipamiento                  |
+| `20261217100000_hardening.sql`      | Endurecimiento tras la revisión de seguridad                    |
+
+Todas son idempotentes y no destructivas (`if not exists`, `create or replace`, `on conflict do nothing`). Se aplican **en orden** con la CLI (`db push`); no se debe volver a ejecutar a mano un archivo antiguo suelto, porque reinstalaría versiones anteriores de las funciones.
+
+### Seguridad y límites conocidos
+
+- Revisión independiente del SQL: sin accesos a datos ajenos ni formas de conseguir monedas, experiencia u objetos gratis; la concurrencia (bloqueo de la fila de la mascota) evita gastos dobles e inventarios negativos. Lo que señaló se corrigió en `20261217100000_hardening.sql`: precisión de 8 decimales (antes, escrituras muy seguidas podían «congelar» las necesidades), registro de peticiones acotado a 200 por jugador, equipar lo ya puesto no escribe, dormirse abandona la partida en curso y normalización de nombres.
+- Límites asumidos: la puntuación de los minijuegos la calcula el cliente; el servidor solo puede comprobar que es creíble para el tiempo jugado. Un tramposo con un script puede llegar a los topes, pero no pasar de ellos (40 monedas por partida y 400 al día).
+- La idempotencia guarda el resultado de las acciones que se aplican; un rechazo que se reintenta se vuelve a evaluar.
 
 ## Despliegue (GitHub Pages · Deploy from a branch)
 

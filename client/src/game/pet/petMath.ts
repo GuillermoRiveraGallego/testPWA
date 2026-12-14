@@ -3,13 +3,16 @@ import {
   type Clock,
   type NeedValues,
   type PetMood,
+  type PetRules,
   type PetSnapshot,
+  type WeightRules,
 } from './petTypes.ts';
 
 /**
- * Cálculos de la mascota en el cliente. Replican la fórmula del servidor (deterioro lineal,
- * recortado a [0, 100]) con las MISMAS velocidades que devuelve el servidor, solo para mostrar la
- * evolución entre sincronizaciones. El servidor sigue siendo la única fuente de verdad.
+ * Cálculos de la mascota en el cliente. Replican las fórmulas del servidor (deterioro lineal y
+ * recortado, sueño por tramos, metabolismo) con las MISMAS reglas que devuelve el servidor, solo
+ * para mostrar la evolución entre sincronizaciones. El servidor sigue siendo la única fuente de
+ * verdad.
  */
 
 const MS_PER_HOUR = 3_600_000;
@@ -27,8 +30,8 @@ export function clampNeed(value: number): number {
  *   pausó), el mayor de los dos.
  * - Restaurado de la copia local (otra sesión) solo queda el reloj del dispositivo.
  *
- * Nunca es negativo. Como las necesidades solo bajan con el tiempo, adelantar o atrasar la hora
- * del móvil nunca beneficia al jugador; y en cuanto hay conexión manda el valor del servidor.
+ * Nunca es negativo. Mover la hora del móvil solo cambia lo que se ve sin conexión; en cuanto hay
+ * conexión manda el valor del servidor.
  */
 export function elapsedSinceSnapshotMs(snapshot: PetSnapshot, clock: Clock): number {
   const wall = clock.wallNow() - snapshot.receivedAtWallMs;
@@ -42,25 +45,79 @@ export function estimateServerNowMs(snapshot: PetSnapshot, clock: Clock): number
   return snapshot.serverNowMs + elapsedSinceSnapshotMs(snapshot, clock);
 }
 
-/** Necesidades tras `elapsedMs` de deterioro. */
+/** Necesidades tras `elapsedMs` de deterioro despierta (`factor` lo frena, p. ej. al dormir). */
 export function decayNeeds(
   needs: NeedValues,
   decayPerHour: NeedValues,
   elapsedMs: number,
+  factor = 1,
 ): NeedValues {
   const hours = Math.max(0, elapsedMs) / MS_PER_HOUR;
   const result = {} as NeedValues;
-  for (const id of NEED_IDS) result[id] = clampNeed(needs[id] - decayPerHour[id] * hours);
+  for (const id of NEED_IDS) result[id] = clampNeed(needs[id] - decayPerHour[id] * factor * hours);
   return result;
+}
+
+/** Peso tras `elapsedMs` de metabolismo (nunca sube, nunca baja del mínimo). */
+export function decayWeight(weight: number, rules: WeightRules, elapsedMs: number): number {
+  const hours = Math.max(0, elapsedMs) / MS_PER_HOUR;
+  return Math.max(Math.min(weight, rules.min), weight - rules.lossPerHour * hours);
+}
+
+export interface PetVitals {
+  needs: NeedValues;
+  weight: number;
+  sleeping: boolean;
+}
+
+/**
+ * Estado tras `elapsedMs` (misma fórmula que `private.decayed_pet`):
+ * - Despierta: todas las necesidades bajan a su ritmo.
+ * - Dormida: la energía sube y el resto baja más despacio; al llenarse la energía se despierta sola
+ *   y desde ese momento sigue como despierta.
+ */
+export function advanceVitals(
+  start: PetVitals,
+  rules: Pick<PetRules, 'decayPerHour' | 'weight' | 'sleep'>,
+  elapsedMs: number,
+): PetVitals {
+  const elapsed = Math.max(0, elapsedMs);
+  const weight = decayWeight(start.weight, rules.weight, elapsed);
+  if (!start.sleeping) {
+    return { needs: decayNeeds(start.needs, rules.decayPerHour, elapsed), weight, sleeping: false };
+  }
+
+  const { energyPerHour, decayFactor } = rules.sleep;
+  const hoursToFull =
+    energyPerHour > 0 ? Math.max(0, 100 - start.needs.energy) / energyPerHour : Infinity;
+  const asleepMs = Math.min(elapsed, hoursToFull * MS_PER_HOUR);
+  const asleep = decayNeeds(start.needs, rules.decayPerHour, asleepMs, decayFactor);
+  asleep.energy = clampNeed(start.needs.energy + (energyPerHour * asleepMs) / MS_PER_HOUR);
+  if (elapsed <= asleepMs) return { needs: asleep, weight, sleeping: true };
+  // Se ha despertado sola con la energía llena.
+  return {
+    needs: decayNeeds(asleep, rules.decayPerHour, elapsed - asleepMs),
+    weight,
+    sleeping: false,
+  };
+}
+
+/** Estado actual estimado a partir del último estado del servidor. */
+export function projectVitals(snapshot: PetSnapshot, clock: Clock): PetVitals {
+  return advanceVitals(
+    {
+      needs: snapshot.pet.needs,
+      weight: snapshot.pet.weight,
+      sleeping: snapshot.pet.sleepingSinceMs !== null,
+    },
+    snapshot.rules,
+    elapsedSinceSnapshotMs(snapshot, clock),
+  );
 }
 
 /** Necesidades actuales estimadas a partir del último estado del servidor. */
 export function projectNeeds(snapshot: PetSnapshot, clock: Clock): NeedValues {
-  return decayNeeds(
-    snapshot.pet.needs,
-    snapshot.rules.decayPerHour,
-    elapsedSinceSnapshotMs(snapshot, clock),
-  );
+  return projectVitals(snapshot, clock).needs;
 }
 
 /**
@@ -82,6 +139,53 @@ export function petRewardRemainingMs(snapshot: PetSnapshot, clock: Clock): numbe
   if (availableAt === null) return 0;
   return Math.max(0, availableAt - estimateServerNowMs(snapshot, clock));
 }
+
+// ---------------------------------------------------------------------------------------------
+// Peso
+// ---------------------------------------------------------------------------------------------
+
+export type WeightStatus = 'thin' | 'fit' | 'chubby' | 'fat';
+
+/** Márgenes (kg) respecto al peso de referencia para cada aspecto. */
+export const WEIGHT_STATUS_MARGINS = { thinBelow: 1, chubbyAbove: 1.5, fatAbove: 4 } as const;
+
+export function weightStatus(weight: number, rules: WeightRules): WeightStatus {
+  const m = WEIGHT_STATUS_MARGINS;
+  if (weight < rules.ideal - m.thinBelow) return 'thin';
+  if (weight <= rules.ideal + m.chubbyAbove) return 'fit';
+  if (weight <= rules.ideal + m.fatAbove) return 'chubby';
+  return 'fat';
+}
+
+/**
+ * Forma del cuerpo según el peso, de -1 (en el mínimo) a 1 (en el máximo); 0 en el peso de
+ * referencia. La escena 3D la usa para ensanchar o estrechar el cuerpo.
+ */
+export function bodyShapeFromWeight(weight: number, rules: WeightRules): number {
+  if (weight >= rules.ideal) {
+    const range = rules.max - rules.ideal;
+    return range > 0 ? Math.min(1, (weight - rules.ideal) / range) : 0;
+  }
+  const range = rules.ideal - rules.min;
+  return range > 0 ? -Math.min(1, (rules.ideal - weight) / range) : 0;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Suciedad
+// ---------------------------------------------------------------------------------------------
+
+/** Higiene a la que empiezan a verse manchas y a la que la suciedad es máxima. */
+export const DIRT_THRESHOLDS = { start: 60, full: 10 } as const;
+
+/** Suciedad visible (0–1) según la higiene. */
+export function dirtFromHygiene(hygiene: number): number {
+  const { start, full } = DIRT_THRESHOLDS;
+  return Math.min(1, Math.max(0, (start - hygiene) / (start - full)));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Ánimo
+// ---------------------------------------------------------------------------------------------
 
 /**
  * Umbrales de ánimo (necesidades de 0 a 100). Solo afectan a las expresiones de la mascota.

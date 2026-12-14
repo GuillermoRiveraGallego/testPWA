@@ -4,7 +4,7 @@
  *
  *   pnpm dlx supabase gen types typescript --project-id wloyjhrurbidsxfvkxjp > client/src/services/supabase/database.types.ts
  *
- * Origen: `supabase/migrations/20261211150000_pets.sql`.
+ * Origen: `supabase/migrations/` (las tablas se leen siempre a través de las RPC, que devuelven JSON).
  */
 type EmptyRecord = Record<never, never>;
 
@@ -45,6 +45,22 @@ export interface Database {
       get_my_pet: { Args: Record<PropertyKey, never>; Returns: Json };
       create_my_pet: { Args: { p_name: string }; Returns: Json };
       pet_my_pet: { Args: Record<PropertyKey, never>; Returns: Json };
+      get_catalog: { Args: Record<PropertyKey, never>; Returns: Json };
+      buy_item: {
+        Args: { p_item_id: string; p_quantity: number; p_request_id: string };
+        Returns: Json;
+      };
+      feed_pet: { Args: { p_item_id: string; p_request_id: string }; Returns: Json };
+      wash_pet: { Args: { p_request_id: string }; Returns: Json };
+      sleep_pet: { Args: { p_request_id: string }; Returns: Json };
+      wake_pet: { Args: { p_request_id: string }; Returns: Json };
+      start_minigame: { Args: { p_game: string; p_request_id: string }; Returns: Json };
+      finish_minigame: {
+        Args: { p_session_id: string; p_score: number; p_request_id: string };
+        Returns: Json;
+      };
+      equip_item: { Args: { p_item_id: string; p_request_id: string }; Returns: Json };
+      unequip_slot: { Args: { p_slot: string; p_request_id: string }; Returns: Json };
     };
     Enums: EmptyRecord;
     CompositeTypes: EmptyRecord;

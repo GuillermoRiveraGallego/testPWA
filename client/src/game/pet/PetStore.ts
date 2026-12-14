@@ -1,4 +1,5 @@
-import { isSnapshotNewer, petRewardRemainingMs, projectNeeds } from './petMath.ts';
+import { isSnapshotNewer, petRewardRemainingMs, projectNeeds, projectVitals } from './petMath.ts';
+import type { PetVitals } from './petMath.ts';
 import { normalizePetName, validatePetName } from './petName.ts';
 import {
   deserializePetCache,
@@ -7,7 +8,19 @@ import {
   serializePetCache,
   snapshotFromServer,
 } from './petPayload.ts';
-import type { Clock, NeedValues, PetSnapshot } from './petTypes.ts';
+import type { ActionResult, Clock, NeedValues, ParsedPetPayload, PetSnapshot } from './petTypes.ts';
+
+/** Acciones del juego. Todas las decide y aplica el servidor. */
+export type GameAction =
+  | { type: 'buy'; itemId: string; quantity: number }
+  | { type: 'feed'; itemId: string }
+  | { type: 'wash' }
+  | { type: 'sleep' }
+  | { type: 'wake' }
+  | { type: 'start-minigame'; game: string }
+  | { type: 'finish-minigame'; sessionId: string; score: number }
+  | { type: 'equip'; itemId: string }
+  | { type: 'unequip'; slot: string };
 
 /** Llamadas al servidor (RPC de Supabase). Devuelven la respuesta JSON sin validar. */
 export interface PetApi {
@@ -15,6 +28,11 @@ export interface PetApi {
   getMyPet(): Promise<unknown>;
   createMyPet(name: string): Promise<unknown>;
   petMyPet(): Promise<unknown>;
+  /**
+   * Acción con un id de petición: si la respuesta se pierde y se reintenta con el mismo id, el
+   * servidor devuelve el resultado original sin aplicarla dos veces.
+   */
+  act(action: GameAction, requestId: string): Promise<unknown>;
 }
 
 export type PetApiErrorKind = 'offline' | 'invalid-name' | 'no-pet' | 'unauthorized' | 'server';
@@ -39,8 +57,14 @@ export interface PetStoreDeps {
   api: PetApi;
   storage: KeyValueStorage;
   clock: Clock;
-  /** El servidor ha concedido una recompensa (p. ej. +5 de felicidad por acariciar). */
+  /** Id único para cada acción (en el navegador, `crypto.randomUUID`). */
+  newRequestId: () => string;
+  /** Espera antes de reintentar una acción cuya respuesta se ha perdido. */
+  delay?: (ms: number) => Promise<void>;
+  /** El servidor ha concedido una recompensa por acariciar (felicidad). */
   onReward?: (amount: number) => void;
+  /** El servidor ha respondido a una acción (aplicada o no). */
+  onResult?: (result: ActionResult, payload: ParsedPetPayload) => void;
 }
 
 export type PetStatus =
@@ -60,11 +84,22 @@ export interface PetStoreState {
   error: string | null;
   creating: boolean;
   syncing: boolean;
+  /** Acciones en curso (por tipo). */
+  pending: readonly GameAction['type'][];
 }
 
 export type CreatePetResult = { ok: true } | { ok: false; error: string };
 
+/** Motivos de fallo del lado del cliente (además de los del servidor: `full`, `sleeping`…). */
+export type ClientFailure = 'offline' | 'busy' | 'no-pet' | 'unauthorized' | 'error';
+
+export type ActionOutcome =
+  | { ok: true; result: ActionResult }
+  | { ok: false; reason: ClientFailure | string; result?: ActionResult };
+
 const OFFLINE_MESSAGE = 'Sin conexión. Conéctate a internet para continuar.';
+/** Si la red falla a mitad de una acción, se reintenta una vez con el mismo id tras esta pausa. */
+const RETRY_DELAY_MS = 1200;
 
 export function petErrorMessage(error: unknown): string {
   if (error instanceof PetApiError) {
@@ -82,15 +117,18 @@ export function petErrorMessage(error: unknown): string {
   return 'No se ha podido conectar con el servidor. Inténtalo de nuevo.';
 }
 
+const defaultDelay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
 /**
  * Estado de la mascota en el cliente (sin React).
  *
  * - El servidor manda: cada respuesta sustituye al estado anterior si es más reciente (revisión y
  *   hora del servidor), así las respuestas desordenadas o de otros dispositivos no lo estropean.
- * - Copia local por jugador para jugar sin conexión. Nunca se envía al servidor.
+ * - Copia local por jugador para ver el último estado sin conexión. Nunca se envía al servidor.
+ *   Sin conexión, las acciones que necesitan al servidor se rechazan con `offline`.
  * - Peticiones mínimas: al arrancar, al recuperar la conexión, al volver a primer plano si los
- *   datos tienen más de un minuto y cada pocos minutos en primer plano. Entre medias, las
- *   necesidades se calculan en el cliente con las velocidades del servidor.
+ *   datos tienen más de un minuto, cada pocos minutos en primer plano y al hacer algo. Entre
+ *   medias, las necesidades se calculan en el cliente con las reglas del servidor.
  */
 export class PetStore {
   private readonly deps: PetStoreDeps;
@@ -111,6 +149,7 @@ export class PetStore {
       error: null,
       creating: false,
       syncing: false,
+      pending: [],
     };
   }
 
@@ -126,6 +165,16 @@ export class PetStore {
   /** Necesidades actuales estimadas (o null si aún no hay mascota). */
   needs(): NeedValues | null {
     return this.state.snapshot ? projectNeeds(this.state.snapshot, this.deps.clock) : null;
+  }
+
+  /** Necesidades, peso y sueño actuales estimados (o null si aún no hay mascota). */
+  vitals(): PetVitals | null {
+    return this.state.snapshot ? projectVitals(this.state.snapshot, this.deps.clock) : null;
+  }
+
+  /** ¿Se pueden hacer ahora acciones que necesitan al servidor? */
+  isOnline(): boolean {
+    return this.remoteAvailable;
   }
 
   /** Conexión y sesión validada disponibles (lo indica la autenticación). */
@@ -211,6 +260,7 @@ export class PetStore {
     const snapshot = this.state.snapshot;
     if (!this.remoteAvailable || !snapshot || this.pettingInFlight) return 0;
     if (petRewardRemainingMs(snapshot, this.deps.clock) > 0) return 0;
+    if (this.vitals()?.sleeping) return 0;
 
     this.pettingInFlight = true;
     try {
@@ -228,10 +278,57 @@ export class PetStore {
     }
   }
 
+  /**
+   * Ejecuta una acción en el servidor (comprar, comer, lavar, dormir…). Sin conexión se rechaza
+   * enseguida con `offline`. Una acción del mismo tipo en curso devuelve `busy`. Si la red falla a
+   * mitad, se reintenta una vez con el mismo id de petición (el servidor no la aplica dos veces).
+   */
+  async perform(action: GameAction): Promise<ActionOutcome> {
+    if (!this.state.snapshot) return { ok: false, reason: 'no-pet' };
+    if (!this.remoteAvailable) return { ok: false, reason: 'offline' };
+    if (this.state.pending.includes(action.type)) return { ok: false, reason: 'busy' };
+
+    this.setState({ pending: [...this.state.pending, action.type] });
+    const requestId = this.deps.newRequestId();
+    try {
+      let raw: unknown;
+      try {
+        raw = await this.deps.api.act(action, requestId);
+      } catch (error) {
+        if (!(error instanceof PetApiError && error.kind === 'offline') || !this.remoteAvailable) {
+          throw error;
+        }
+        await (this.deps.delay ?? defaultDelay)(RETRY_DELAY_MS);
+        raw = await this.deps.api.act(action, requestId);
+      }
+      this.lastSyncedAtMs = this.deps.clock.monotonicNow();
+      const parsed = this.accept(raw);
+      const result = parsed.result;
+      if (!result) return { ok: false, reason: 'error' };
+      this.deps.onResult?.(result, parsed);
+      return result.ok
+        ? { ok: true, result }
+        : { ok: false, reason: result.reason ?? 'error', result };
+    } catch (error) {
+      if (error instanceof PetApiError) {
+        if (error.kind === 'no-pet') {
+          void this.refresh();
+          return { ok: false, reason: 'no-pet' };
+        }
+        if (error.kind === 'offline' || error.kind === 'unauthorized') {
+          return { ok: false, reason: error.kind };
+        }
+      }
+      return { ok: false, reason: 'error' };
+    } finally {
+      this.setState({ pending: this.state.pending.filter((type) => type !== action.type) });
+    }
+  }
+
   // -------------------------------------------------------------------------------------------
 
   /** Aplica una respuesta del servidor si es más reciente que la actual. */
-  private accept(raw: unknown) {
+  private accept(raw: unknown): ParsedPetPayload {
     const parsed = parsePetPayload(raw);
     const snapshot = snapshotFromServer(parsed, this.deps.clock);
     const current = this.state.snapshot;

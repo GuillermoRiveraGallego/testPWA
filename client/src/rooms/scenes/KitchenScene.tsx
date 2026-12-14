@@ -1,24 +1,14 @@
 import { RoomBase } from '../RoomBase';
+import { RoomDecor } from '../RoomDecor';
+import type { SceneProps } from '../roomLooks';
 import { FURNITURE_SHADOW, fromCenter, placed, standing } from '../roomLayout';
 
 const LINE = '#EFA07C';
 
 /** Cocina: tonos melocotón, suelo de baldosas, nevera, encimera con cazuela humeante y estante. */
-export function KitchenScene() {
+export function KitchenScene({ look, decor }: SceneProps) {
   return (
-    <RoomBase
-      wall="linear-gradient(180deg, #FFF4EC 0%, #FFE3D3 100%)"
-      wallPattern={{
-        backgroundImage: 'radial-gradient(circle, rgba(255,143,102,0.16) 3px, transparent 3.5px)',
-        backgroundSize: '30px 30px',
-      }}
-      floor={{
-        color: '#FCE0CC',
-        pattern: 'conic-gradient(#F9CBAD 25%, #FFF1E7 0 50%, #F9CBAD 0 75%, #FFF1E7 0)',
-        patternSize: '90px 90px',
-      }}
-      baseboard="#F6B394"
-    >
+    <RoomBase {...look}>
       {/* Nevera */}
       <svg
         viewBox="0 0 120 220"
@@ -180,6 +170,7 @@ export function KitchenScene() {
         <circle cx="84" cy="90" r="4" fill={LINE} />
         <circle cx="116" cy="90" r="4" fill={LINE} />
       </svg>
+      {decor && <RoomDecor id={decor} />}
     </RoomBase>
   );
 }

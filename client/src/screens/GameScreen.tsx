@@ -2,15 +2,24 @@ import { memo, useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { petEvents } from '../character/petEvents';
 import { CharacterFallback } from '../components/CharacterFallback';
 import { ConnectionBadge } from '../components/ConnectionBadge';
+import { DirtFx } from '../components/DirtFx';
 import { ErrorBoundary } from '../components/ErrorBoundary';
 import { HeartsLayer } from '../components/HeartsLayer';
 import { TopHud } from '../components/hud/TopHud';
 import { LoadingIndicator } from '../components/LoadingIndicator';
 import { RoomNav } from '../components/nav/RoomNav';
+import { RoomPanel } from '../components/RoomPanel';
 import { RoomTitle } from '../components/RoomTitle';
+import { SleepBadge, SleepFx } from '../components/SleepFx';
+import { StyledBackdrop } from '../components/StyledBackdrop';
+import {
+  LevelUpCelebration,
+  ParticleLayer,
+  SpeechBubble,
+  ToastLayer,
+} from '../components/ui/GameOverlays';
 import { PetMoodSync } from '../game/pet/PetMoodSync';
 import { DEFAULT_ROOM, type RoomId } from '../game/rooms';
-import { RoomBackdrop } from '../rooms/RoomBackdrop';
 import type { StageLayout } from '../scene/CharacterStage';
 import { GameCanvas } from '../scene/GameCanvas';
 import { SCENE_CONFIG } from '../scene/sceneConfig';
@@ -108,17 +117,28 @@ export function GameScreen() {
       className="fixed inset-0 overflow-hidden"
     >
       <PetMoodSync />
-      <RoomBackdrop room={room} />
+      <StyledBackdrop room={room} />
       <div className="absolute inset-0 flex flex-col pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)]">
         <TopHud onCoinsClick={goToShop} />
         <div ref={stageRef} className="relative min-h-0 flex-1">
           <PetStage onLayout={handleStageLayout} />
           <RoomTitle room={room} />
-          <ConnectionBadge />
+          <RoomPanel room={room} />
+          <SleepFx />
+          {/* Estado (arriba a la derecha, encima de la noche del dormitorio). */}
+          <div className="pointer-events-none absolute top-11 right-3 z-[36] flex flex-col items-end gap-1.5">
+            <ConnectionBadge />
+            <SleepBadge room={room} />
+          </div>
         </div>
         <RoomNav active={room} onChange={changeRoom} />
       </div>
       <HeartsLayer />
+      <DirtFx />
+      <SpeechBubble />
+      <ParticleLayer />
+      <ToastLayer />
+      <LevelUpCelebration />
     </main>
   );
 }

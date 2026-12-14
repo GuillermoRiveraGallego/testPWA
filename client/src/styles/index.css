@@ -233,3 +233,128 @@
     touch-action: manipulation;
   }
 }
+
+/* ---------------------------------------------------------------------------------------------
+ * Efectos del juego (fases 5–9): hojas inferiores, avisos, bocadillos y partículas.
+ * Las partículas se crean directamente en el DOM y se borran solas al acabar su animación.
+ * ------------------------------------------------------------------------------------------- */
+@layer components {
+  .sheet-in {
+    animation: sheet-in 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  .backdrop-in {
+    animation: backdrop-in 240ms ease-out both;
+  }
+  .toast-in {
+    animation: toast-in 360ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  }
+  .bubble-in {
+    animation: bubble-in 380ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  }
+  .wiggle {
+    animation: wiggle 420ms ease-in-out;
+  }
+
+  /* Partícula genérica: se mueve (--dx, --dy), gira (--rot) y se desvanece en --dur. */
+  .fx {
+    position: absolute;
+    pointer-events: none;
+    will-change: transform, opacity;
+    animation: fx-fly var(--dur, 800ms) cubic-bezier(0.2, 0.7, 0.3, 1) forwards;
+  }
+  .fx-fall {
+    animation-timing-function: cubic-bezier(0.45, 0, 0.9, 0.6);
+  }
+
+  @keyframes sheet-in {
+    from {
+      transform: translateY(100%);
+    }
+    to {
+      transform: none;
+    }
+  }
+  @keyframes backdrop-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+  @keyframes toast-in {
+    from {
+      opacity: 0;
+      transform: translateY(-12px) scale(0.9);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  @keyframes bubble-in {
+    from {
+      opacity: 0;
+      transform: translate(-50%, -80%) scale(0.5);
+    }
+    to {
+      opacity: 1;
+      transform: translate(-50%, -100%) scale(1);
+    }
+  }
+  @keyframes wiggle {
+    0%,
+    100% {
+      transform: none;
+    }
+    25% {
+      transform: translateX(-5px) rotate(-3deg);
+    }
+    75% {
+      transform: translateX(5px) rotate(3deg);
+    }
+  }
+  @keyframes fx-fly {
+    0% {
+      opacity: 0;
+      transform: translate(-50%, -50%) scale(0.4) rotate(0deg);
+    }
+    15% {
+      opacity: 1;
+      transform: translate(-50%, -50%) scale(1) rotate(0deg);
+    }
+    100% {
+      opacity: 0;
+      transform: translate(calc(-50% + var(--dx, 0px)), calc(-50% + var(--dy, -40px)))
+        scale(var(--end-scale, 0.8)) rotate(var(--rot, 0deg));
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .sheet-in,
+    .toast-in,
+    .bubble-in,
+    .wiggle {
+      animation-duration: 1ms;
+    }
+  }
+}
+
+@layer components {
+  /* Mosca que revolotea alrededor de una mascota muy sucia (DirtFx). */
+  .pet-fly {
+    transform-box: view-box;
+    animation: fly-orbit 3.2s linear infinite;
+  }
+  @keyframes fly-orbit {
+    0% {
+      transform: translate(120px, 50px) rotate(0deg) translate(100px, 0) rotate(0deg);
+    }
+    50% {
+      transform: translate(120px, 62px) rotate(180deg) translate(88px, 0) rotate(-180deg);
+    }
+    100% {
+      transform: translate(120px, 50px) rotate(360deg) translate(100px, 0) rotate(-360deg);
+    }
+  }
+}

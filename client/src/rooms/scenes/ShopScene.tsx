@@ -1,4 +1,6 @@
 import { RoomBase } from '../RoomBase';
+import { RoomDecor } from '../RoomDecor';
+import type { SceneProps } from '../roomLooks';
 import { FURNITURE_SHADOW, fromCenter, placed } from '../roomLayout';
 
 const LINE = '#2FB57E';
@@ -80,21 +82,9 @@ function Shelf({ mirrored = false }: { mirrored?: boolean }) {
 }
 
 /** Tienda: menta, toldo de rayas, estanterías con productos y destellos. */
-export function ShopScene() {
+export function ShopScene({ look, decor }: SceneProps) {
   return (
-    <RoomBase
-      wall="linear-gradient(180deg, #F1FDF7 0%, #D6F5E6 100%)"
-      wallPattern={{
-        backgroundImage:
-          'repeating-linear-gradient(90deg, rgba(54,196,140,0.10) 0 28px, transparent 28px 56px)',
-      }}
-      floor={{
-        color: '#CDEFDF',
-        pattern: 'conic-gradient(#BDEAD4 25%, #EAFBF2 0 50%, #BDEAD4 0 75%, #EAFBF2 0)',
-        patternSize: '80px 80px',
-      }}
-      baseboard="#8EDDB9"
-    >
+    <RoomBase {...look}>
       {/* Toldo de rayas */}
       <div
         className="absolute inset-x-0 shadow-[0_6px_10px_rgba(30,120,80,0.15)]"
@@ -125,6 +115,7 @@ export function ShopScene() {
       >
         <Shelf mirrored />
       </svg>
+      {decor && <RoomDecor id={decor} />}
     </RoomBase>
   );
 }

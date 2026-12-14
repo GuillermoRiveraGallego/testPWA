@@ -206,3 +206,92 @@ export function PlusIcon(props: IconProps) {
     </Icon>
   );
 }
+
+export function WeightIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M8 9h16l4 17a2 2 0 0 1-2 2.4H6A2 2 0 0 1 4 26z" />
+      <circle cx="16" cy="9" r="4.5" />
+      <path d="M16 17.5l3-3" stroke={DETAIL} strokeWidth="2.4" strokeLinecap="round" />
+      <path d="M11 20a5 5 0 0 1 10 0" fill="none" stroke={DETAIL} strokeWidth="2.4" />
+    </Icon>
+  );
+}
+
+export function LockIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M10 14v-3a6 6 0 0 1 12 0v3" fill="none" stroke="currentColor" strokeWidth="3.4" />
+      <rect x="6" y="13" width="20" height="15" rx="4.5" />
+      <circle cx="16" cy="20.5" r="2.4" fill={DETAIL} />
+    </Icon>
+  );
+}
+
+export function CloseIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path
+        d="M9 9l14 14M23 9L9 23"
+        stroke="currentColor"
+        strokeWidth="4"
+        strokeLinecap="round"
+        fill="none"
+      />
+    </Icon>
+  );
+}
+
+export function BasketIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path
+        d="M11 13l4-7M21 13l-4-7"
+        stroke="currentColor"
+        strokeWidth="2.8"
+        strokeLinecap="round"
+      />
+      <path d="M3.5 12h25a1.5 1.5 0 0 1 1.4 2L26 26.5a2.5 2.5 0 0 1-2.4 1.5H8.4A2.5 2.5 0 0 1 6 26.5L2.1 14a1.5 1.5 0 0 1 1.4-2z" />
+      <path d="M11 17v6M16 17v6M21 17v6" stroke={DETAIL} strokeWidth="2.4" strokeLinecap="round" />
+    </Icon>
+  );
+}
+
+export function SoundIcon({ muted, ...props }: IconProps & { muted?: boolean }) {
+  return (
+    <Icon {...props}>
+      <path d="M4 12.5h5l7-6v19l-7-6H4z" />
+      {muted ? (
+        <path
+          d="M21 12l7 8M28 12l-7 8"
+          stroke="currentColor"
+          strokeWidth="3"
+          strokeLinecap="round"
+        />
+      ) : (
+        <path
+          d="M21 11c2.5 3 2.5 7 0 10M25 8c4.5 5 4.5 11 0 16"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.8"
+          strokeLinecap="round"
+        />
+      )}
+    </Icon>
+  );
+}
+
+export function SunIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <circle cx="16" cy="16" r="7" />
+      <path
+        d="M16 3v4M16 25v4M3 16h4M25 16h4M6.8 6.8l2.8 2.8M22.4 22.4l2.8 2.8M6.8 25.2l2.8-2.8M22.4 9.6l2.8-2.8"
+        stroke="currentColor"
+        strokeWidth="2.8"
+        strokeLinecap="round"
+      />
+      <circle cx="13.5" cy="13.5" r="2" {...SHINE} />
+    </Icon>
+  );
+}

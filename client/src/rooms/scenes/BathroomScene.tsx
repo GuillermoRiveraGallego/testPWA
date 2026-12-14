@@ -1,5 +1,7 @@
 import type { CSSProperties } from 'react';
 import { RoomBase } from '../RoomBase';
+import { RoomDecor } from '../RoomDecor';
+import type { SceneProps } from '../roomLooks';
 import { FURNITURE_SHADOW, fromCenter, placed, standing } from '../roomLayout';
 
 const LINE = '#8FD3EE';
@@ -15,22 +17,9 @@ const BUBBLES = [
 ];
 
 /** Baño: azules agua, azulejos, bañera con espuma, espejo, patito y burbujas. */
-export function BathroomScene() {
+export function BathroomScene({ look, decor }: SceneProps) {
   return (
-    <RoomBase
-      wall="linear-gradient(180deg, #F0FBFF 0%, #D4F0FB 100%)"
-      wallPattern={{
-        backgroundImage:
-          'linear-gradient(rgba(69,187,232,0.16) 2px, transparent 2px), linear-gradient(90deg, rgba(69,187,232,0.16) 2px, transparent 2px)',
-        backgroundSize: '36px 36px',
-      }}
-      floor={{
-        color: '#CDEFFA',
-        pattern: 'conic-gradient(#BCE6F5 25%, #E8F8FE 0 50%, #BCE6F5 0 75%, #E8F8FE 0)',
-        patternSize: '60px 60px',
-      }}
-      baseboard="#9ADAF1"
-    >
+    <RoomBase {...look}>
       {/* Espejo */}
       <svg
         viewBox="0 0 100 130"
@@ -136,6 +125,7 @@ export function BathroomScene() {
           />
         ))}
       </div>
+      {decor && <RoomDecor id={decor} />}
     </RoomBase>
   );
 }

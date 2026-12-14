@@ -1,4 +1,6 @@
 import { RoomBase } from '../RoomBase';
+import { RoomDecor } from '../RoomDecor';
+import type { SceneProps } from '../roomLooks';
 import { FURNITURE_SHADOW, fromCenter, placed, standing } from '../roomLayout';
 
 const LINE = '#9DA8E6';
@@ -13,21 +15,9 @@ const STARS = [
 ];
 
 /** Dormitorio: noche lavanda, ventana con luna y estrellas, cama, lámpara y alfombra redonda. */
-export function BedroomScene() {
+export function BedroomScene({ look, decor }: SceneProps) {
   return (
-    <RoomBase
-      wall="linear-gradient(180deg, #DEE2FC 0%, #C5CCF2 100%)"
-      wallPattern={{
-        backgroundImage:
-          'repeating-linear-gradient(90deg, rgba(255,255,255,0.22) 0 22px, transparent 22px 44px)',
-      }}
-      floor={{
-        color: '#C3BCEB',
-        pattern: 'repeating-linear-gradient(90deg, #C8C0EE 0 58px, #B3AAE2 58px 61px)',
-        patternSize: 'auto',
-      }}
-      baseboard="#A7B0EA"
-    >
+    <RoomBase {...look}>
       {/* Ventana de noche */}
       <svg
         viewBox="0 0 140 150"
@@ -142,6 +132,7 @@ export function BedroomScene() {
         <rect x="40" y="120" width="12" height="28" rx="6" fill={LINE} />
         <rect x="212" y="120" width="12" height="28" rx="6" fill={LINE} />
       </svg>
+      {decor && <RoomDecor id={decor} />}
     </RoomBase>
   );
 }
