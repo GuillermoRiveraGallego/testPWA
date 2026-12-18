@@ -69,6 +69,8 @@ function rpcFor(action: GameAction, requestId: string) {
       return supabase.rpc('equip_item', { p_item_id: action.itemId, p_request_id: requestId });
     case 'unequip':
       return supabase.rpc('unequip_slot', { p_slot: action.slot, p_request_id: requestId });
+    case 'collect-poop':
+      return supabase.rpc('collect_poop', { p_poop: action.poop, p_request_id: requestId });
   }
 }
 

@@ -1,13 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { sfx } from '../audio/sfx';
 import { petPose } from '../character/petPose';
-import {
-  forgetCleaned,
-  readCleanedPoops,
-  visiblePoops,
-  writeCleanedPoops,
-} from '../game/pet/poops';
-import { usePetNeeds } from '../game/pet/usePet';
+import { forgetCleaned, visiblePoops } from '../game/pet/poops';
+import { usePetNeeds, usePetState } from '../game/pet/usePet';
+import { useGameAction } from '../game/useGameAction';
 import { burst } from '../ui/particles';
 
 /**
@@ -31,30 +27,33 @@ interface PetBox {
 }
 
 /**
- * Cacas en el suelo cuando la mascota está sucia (ver `game/pet/poops.ts`). Se recogen tocándolas
- * y desaparecen solas con el baño. Solo SVG y CSS, sin tocar la escena 3D.
+ * Cacas en el suelo cuando la mascota está sucia (ver `game/pet/poops.ts`). Al tocar una se
+ * recoge y el servidor la paga (`collect_poop`, con el «+N» de monedas de siempre); con el baño
+ * desaparecen solas. Solo SVG y CSS, sin tocar la escena 3D.
  */
 export function PoopLayer() {
-  // Sin necesidades todavía (cargando) no se toca nada: no se olvidan las recogidas.
   const hygiene = usePetNeeds()?.hygiene;
-  const [cleaned, setCleaned] = useState<number[]>(readCleanedPoops);
+  const poops = usePetState().snapshot?.poops;
+  const act = useGameAction();
+  // Recogidas pendientes de la respuesta del servidor (se ocultan ya).
+  const [picking, setPicking] = useState<number[]>([]);
   const [poofing, setPoofing] = useState<number[]>([]);
   const [pet, setPet] = useState<PetBox | null>(null);
+  const queue = useRef<Promise<void>>(Promise.resolve());
 
-  // Tras el baño se olvidan las recogidas que ya no tocan, para que puedan volver a salir.
-  // (Ajuste de estado durante el render: React vuelve a renderizar en el acto.)
-  if (hygiene !== undefined) {
-    const kept = forgetCleaned(cleaned, hygiene);
-    if (kept.length !== cleaned.length) setCleaned(kept);
-  }
-
-  const visible = hygiene === undefined ? [] : visiblePoops(hygiene, cleaned);
+  const thresholds = poops?.thresholds ?? [];
+  // Sin necesidades todavía (cargando) no se dibuja nada.
+  const visible =
+    hygiene === undefined
+      ? []
+      : visiblePoops(
+          hygiene,
+          [...forgetCleaned(poops?.collected ?? [], hygiene, thresholds), ...picking],
+          thresholds,
+        ).filter((index) => index < SPOTS.length);
   const shown = [...visible, ...poofing.filter((index) => !visible.includes(index))];
   const visibleKey = visible.join();
   const active = shown.length > 0;
-
-  // Las recogidas se guardan en este dispositivo.
-  useEffect(() => writeCleanedPoops(cleaned), [cleaned]);
 
   // «Plop» cuando sale una caca nueva con la app abierta (no al entrar).
   const previous = useRef<string | null>(null);
@@ -90,15 +89,30 @@ export function PoopLayer() {
   if (!active || !pet) return null;
 
   const pickUp = (index: number, x: number, y: number) => {
-    if (poofing.includes(index)) return;
+    if (picking.includes(index)) return;
     sfx.play('sparkle');
     burst(x, y, { html: '✨', count: 6, size: 14, distance: [20, 46], duration: [450, 750] });
+    setPicking((current) => [...current, index]);
     setPoofing((current) => [...current, index]);
-    setCleaned((current) => (current.includes(index) ? current : [...current, index]));
     window.setTimeout(
       () => setPoofing((current) => current.filter((item) => item !== index)),
       POOF_MS,
     );
+    // Una petición detrás de otra: el almacén no deja dos acciones iguales a la vez.
+    queue.current = queue.current
+      .then(async () => {
+        try {
+          const outcome = await act({ type: 'collect-poop', poop: index }, [
+            'no_poop',
+            'already_collected',
+          ]);
+          if (outcome.ok) sfx.play('coin');
+        } finally {
+          // Ya manda el servidor: recogida (no se ve) o, si no se pudo (sin conexión), vuelve.
+          setPicking((current) => current.filter((item) => item !== index));
+        }
+      })
+      .catch(() => undefined);
   };
 
   const margin = 8;

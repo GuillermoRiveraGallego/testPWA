@@ -61,6 +61,7 @@ export interface Database {
       };
       equip_item: { Args: { p_item_id: string; p_request_id: string }; Returns: Json };
       unequip_slot: { Args: { p_slot: string; p_request_id: string }; Returns: Json };
+      collect_poop: { Args: { p_poop: number; p_request_id: string }; Returns: Json };
     };
     Enums: EmptyRecord;
     CompositeTypes: EmptyRecord;

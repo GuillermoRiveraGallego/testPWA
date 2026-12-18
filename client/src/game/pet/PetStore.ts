@@ -20,7 +20,8 @@ export type GameAction =
   | { type: 'start-minigame'; game: string }
   | { type: 'finish-minigame'; sessionId: string; score: number }
   | { type: 'equip'; itemId: string }
-  | { type: 'unequip'; slot: string };
+  | { type: 'unequip'; slot: string }
+  | { type: 'collect-poop'; poop: number };
 
 /** Llamadas al servidor (RPC de Supabase). Devuelven la respuesta JSON sin validar. */
 export interface PetApi {

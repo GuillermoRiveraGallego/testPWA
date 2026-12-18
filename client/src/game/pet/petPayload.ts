@@ -9,6 +9,7 @@ import {
   type ParsedPetPayload,
   type PetRules,
   type PetSnapshot,
+  type PoopState,
 } from './petTypes.ts';
 
 /** La respuesta del servidor (o la copia local) no tiene el formato esperado. */
@@ -143,6 +144,23 @@ function parseToday(value: unknown): MinigameToday {
   };
 }
 
+/** Umbrales por defecto si la respuesta (copia local antigua) no trae las cacas. */
+const DEFAULT_POOP_THRESHOLDS = [55, 35, 15];
+
+function parsePoops(value: unknown): PoopState {
+  const poops = isObject(value) ? value : {};
+  const list = (items: unknown) =>
+    Array.isArray(items)
+      ? items.map((item) => numberOr(item, NaN)).filter((item) => Number.isFinite(item))
+      : null;
+  const thresholds = list(poops.thresholds);
+  return {
+    thresholds: thresholds?.length ? thresholds : DEFAULT_POOP_THRESHOLDS,
+    coins: numberOr(poops.coins, 0),
+    collected: (list(poops.collected) ?? []).filter(Number.isInteger),
+  };
+}
+
 function parseResult(value: unknown): ActionResult | undefined {
   if (!isObject(value) || typeof value.action !== 'string') return undefined;
   const effects: Record<string, number> = {};
@@ -202,6 +220,7 @@ export function parsePetPayload(raw: unknown): ParsedPetPayload {
     records: parseRecords(root.records),
     minigames: parseMinigames(root.minigames),
     minigameToday: parseToday(root.minigame_today),
+    poops: parsePoops(root.poops),
     created: optionalBoolean(root.created),
     rewarded: optionalBoolean(root.rewarded),
     reward: root.reward === undefined ? undefined : number(root.reward, 'reward'),

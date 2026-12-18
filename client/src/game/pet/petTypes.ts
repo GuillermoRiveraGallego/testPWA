@@ -85,6 +85,16 @@ export interface MinigameToday {
   experienceCap: number;
 }
 
+/**
+ * Cacas en el suelo (ver `poops.ts`): umbrales de higiene de cada una, monedas por recogerla y
+ * las ya recogidas (índices). Lo decide el servidor.
+ */
+export interface PoopState {
+  thresholds: readonly number[];
+  coins: number;
+  collected: readonly number[];
+}
+
 /** Resultado de una acción (comprar, comer, lavar…), decidido por el servidor. */
 export interface ActionResult {
   action: string;
@@ -113,6 +123,7 @@ export interface ParsedPetPayload {
   records: Readonly<Record<string, MinigameRecord>>;
   minigames: Readonly<Record<string, MinigameInfo>>;
   minigameToday: MinigameToday;
+  poops: PoopState;
   created?: boolean;
   rewarded?: boolean;
   reward?: number;

@@ -29,6 +29,8 @@ const MESSAGES: Record<string, string> = {
   unknown_game: 'Ese juego no está disponible.',
   expired: 'La partida ha caducado.',
   implausible_score: 'No se ha podido validar la puntuación de la partida.',
+  no_poop: 'Ahí ya no hay nada que recoger.',
+  already_collected: 'Esa ya la habías recogido.',
 };
 
 /** Mensaje para un motivo, o null si no hay que avisar (p. ej. una acción repetida en curso). */

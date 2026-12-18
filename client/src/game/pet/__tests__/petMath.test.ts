@@ -50,6 +50,7 @@ function snapshot(clock: FakeClock, overrides: Partial<PetSnapshot> = {}): PetSn
     records: {},
     minigames: {},
     minigameToday: { coins: 0, experience: 0, coinCap: 400, experienceCap: 300 },
+    poops: { thresholds: [55, 35, 15], coins: 3, collected: [] },
     receivedAtMonotonicMs: clock.monotonicNow(),
     receivedAtWallMs: clock.wallNow(),
     ...overrides,

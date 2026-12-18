@@ -329,7 +329,7 @@ npx supabase db advisors --remote                # avisos de seguridad y rendimi
 
 ### Pruebas
 
-- `pnpm test` (69 pruebas): lógica del cliente (creación, persistencia, copia local por jugador, deterioro, sueño por tramos, peso, reconexión, reloj manipulado, acciones simultáneas desde dos dispositivos, respuestas desordenadas, reintentos idempotentes, compras, comidas, baño, minijuegos, tienda) contra un servidor falso con la misma semántica que el SQL, y accesorios 3D.
+- `pnpm test` (71 pruebas): lógica del cliente (creación, persistencia, copia local por jugador, deterioro, sueño por tramos, peso, reconexión, reloj manipulado, acciones simultáneas desde dos dispositivos, respuestas desordenadas, reintentos idempotentes, compras, comidas, baño, minijuegos, tienda) contra un servidor falso con la misma semántica que el SQL, y accesorios 3D.
 - `supabase/tests/*_verify.sql`: reglas de la base de datos de cada fase, dentro de una transacción que se deshace (no deja datos):
 
   ```bash
@@ -353,7 +353,7 @@ npx supabase db advisors --remote                # avisos de seguridad y rendimi
 - Se frota el jabón sobre la mascota (o se toca para que lo haga solo): aparece espuma 3D donde se frota (raycasting sobre el cuerpo). Con bastante espuma, se aclara con la ducha. Al quitar toda la espuma, `wash_pet` deja la higiene al 100 %.
 - Recompensa (+4 XP, +3 felicidad) solo si estaba sucia de verdad (recupera ≥ 10 puntos). Casi limpia se lava sin premio; limpia: «¡Ya estaba limpia!».
 - Suciedad visible por debajo de 60 de higiene (manchas en el cuerpo) y, muy sucia, olor y una mosca.
-- **Cacas** (solo visuales, `components/PoopLayer.tsx` y `game/pet/poops.ts`): salen en el suelo junto a la mascota con la higiene por debajo de 55, 35 y 15 (hasta 3). Se recogen tocándolas (lo recogido se recuerda en el dispositivo) y desaparecen con el baño.
+- **Cacas** (`components/PoopLayer.tsx`, `game/pet/poops.ts`): salen en el suelo junto a la mascota con la higiene por debajo de 55, 35 y 15 (hasta 3) y desaparecen con el baño. Al tocarlas se recogen y el servidor paga **3 monedas** por cada una (`collect_poop`): comprueba que la caca existe de verdad y que no se ha cobrado ya (`pets.poops_collected`; un trigger olvida las recogidas cuando sube la higiene, así cada caca se paga como mucho una vez cada vez que se ensucia).
 
 ## Dormir (fase 7)
 
@@ -393,6 +393,7 @@ npx supabase db advisors --remote                # avisos de seguridad y rendimi
 | `20261216100000_shop.sql`           | Accesorios, decoración, estilos y equipamiento                  |
 | `20261217100000_hardening.sql`      | Endurecimiento tras la revisión de seguridad                    |
 | `20261218100000_easier_balance.sql` | Equilibrio más fácil: energía y monedas de los minijuegos       |
+| `20261218110000_poop_coins.sql`     | Recoger cacas da monedas                                        |
 
 Todas son idempotentes y no destructivas (`if not exists`, `create or replace`, `on conflict do nothing`). Se aplican **en orden** con la CLI (`db push`); no se debe volver a ejecutar a mano un archivo antiguo suelto, porque reinstalaría versiones anteriores de las funciones.
 
