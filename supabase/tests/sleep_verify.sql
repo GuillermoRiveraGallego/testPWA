@@ -19,7 +19,7 @@ begin
   r := public.sleep_pet(gen_random_uuid());
   assert r -> 'result' ->> 'reason' = 'not_tired', 'Con la energía llena no tiene sueño';
   assert (r -> 'pet' ->> 'sleeping_since_ms') is null, 'Sigue despierta';
-  assert (r -> 'sleep_rules' ->> 'energy_per_hour')::numeric = 12.5, 'Reglas del sueño en la respuesta';
+  assert (r -> 'sleep_rules' ->> 'energy_per_hour')::numeric = 30, 'Reglas del sueño en la respuesta';
 end;
 $$;
 
@@ -64,7 +64,7 @@ do $$
 declare
   r jsonb := public.get_my_pet();
 begin
-  assert (r -> 'pet' ->> 'energy')::numeric = 30 + 2 * 12.5, 'Recupera 12,5 de energía por hora';
+  assert (r -> 'pet' ->> 'energy')::numeric = 30 + 2 * 30, 'Recupera 30 de energía por hora';
   assert (r -> 'pet' ->> 'hunger')::numeric = 50 - 2 * 4 * 0.5, 'Dormida, el hambre baja a la mitad de ritmo';
   assert (r -> 'pet' ->> 'sleeping_since_ms') is not null, 'Sigue durmiendo';
 
@@ -72,17 +72,17 @@ begin
   assert (r -> 'result' ->> 'ok')::boolean, 'Se despierta';
   assert (r -> 'result' ->> 'slept_minutes')::int = 120, 'Ha dormido 120 minutos';
   assert (r -> 'pet' ->> 'sleeping_since_ms') is null, 'Despierta';
-  assert (r -> 'pet' ->> 'energy')::numeric = 55, 'Conserva la energía recuperada';
+  assert (r -> 'pet' ->> 'energy')::numeric = 90, 'Conserva la energía recuperada';
   r := public.wake_pet(gen_random_uuid());
   assert r -> 'result' ->> 'reason' = 'not_sleeping', 'Ya estaba despierta';
 end;
 $$;
 
--- Despertar automático: se duerme con 80 de energía y pasan 10 h. Se llena en 1,6 h y luego
--- pasa 8,4 h despierta.
+-- Despertar automático: se duerme con 70 de energía y pasan 10 h. Se llena en 1 h y luego
+-- pasa 9 h despierta.
 reset role;
 update public.pets
-set energy = 80, hunger = 100, sleeping_since = now() - interval '10 hours',
+set energy = 70, hunger = 100, sleeping_since = now() - interval '10 hours',
     last_stats_update_at = now() - interval '10 hours'
 where user_id = '00000000-0000-4000-8000-0000000000f1';
 set local role authenticated;
@@ -93,8 +93,8 @@ declare
   r jsonb := public.get_my_pet();
 begin
   assert (r -> 'pet' ->> 'sleeping_since_ms') is null, 'Se despierta sola con la energía llena';
-  assert (r -> 'pet' ->> 'energy')::numeric = 100 - 3.5 * 8.4, 'Desde que se despertó, la energía baja';
-  assert (r -> 'pet' ->> 'hunger')::numeric = 100 - 4 * 0.5 * 1.6 - 4 * 8.4, 'Hambre por tramos';
+  assert (r -> 'pet' ->> 'energy')::numeric = 100 - 2.5 * 9, 'Desde que se despertó, la energía baja';
+  assert (r -> 'pet' ->> 'hunger')::numeric = 100 - 4 * 0.5 * 1 - 4 * 9, 'Hambre por tramos';
   r := public.wake_pet(gen_random_uuid());
   assert r -> 'result' ->> 'reason' = 'not_sleeping', 'No hace falta despertarla';
 end;

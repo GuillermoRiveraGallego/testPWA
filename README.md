@@ -293,7 +293,7 @@ Cada jugador tiene **una mascota** guardada en Supabase. El servidor es la únic
   | Hambre                          | −4 por hora (de 100 a 0 en 25 h; aviso de «baja» a las 17,5 h)                          |
   | Higiene                         | −3 por hora (de 100 a 0 en ~33 h)                                                       |
   | Felicidad                       | −2,5 por hora (de 100 a 0 en 40 h)                                                      |
-  | Energía                         | −3,5 por hora (de 100 a 0 en ~29 h)                                                     |
+  | Energía                         | −2,5 por hora (de 100 a 0 en 40 h)                                                      |
   | Caricia                         | +5 de felicidad, como mucho una vez cada 10 minutos                                     |
   | Experiencia para subir de nivel | 60 + 40 × nivel (nivel 1: 100, nivel 2: 140…), máximo nivel 99                          |
   | Premio por subir de nivel       | 40 + 10 × nuevo nivel monedas (nivel 2: 60)                                             |
@@ -329,7 +329,7 @@ npx supabase db advisors --remote                # avisos de seguridad y rendimi
 
 ### Pruebas
 
-- `pnpm test` (62 pruebas): lógica del cliente (creación, persistencia, copia local por jugador, deterioro, sueño por tramos, peso, reconexión, reloj manipulado, acciones simultáneas desde dos dispositivos, respuestas desordenadas, reintentos idempotentes, compras, comidas, baño, minijuegos, tienda) contra un servidor falso con la misma semántica que el SQL, y accesorios 3D.
+- `pnpm test` (69 pruebas): lógica del cliente (creación, persistencia, copia local por jugador, deterioro, sueño por tramos, peso, reconexión, reloj manipulado, acciones simultáneas desde dos dispositivos, respuestas desordenadas, reintentos idempotentes, compras, comidas, baño, minijuegos, tienda) contra un servidor falso con la misma semántica que el SQL, y accesorios 3D.
 - `supabase/tests/*_verify.sql`: reglas de la base de datos de cada fase, dentro de una transacción que se deshace (no deja datos):
 
   ```bash
@@ -353,11 +353,12 @@ npx supabase db advisors --remote                # avisos de seguridad y rendimi
 - Se frota el jabón sobre la mascota (o se toca para que lo haga solo): aparece espuma 3D donde se frota (raycasting sobre el cuerpo). Con bastante espuma, se aclara con la ducha. Al quitar toda la espuma, `wash_pet` deja la higiene al 100 %.
 - Recompensa (+4 XP, +3 felicidad) solo si estaba sucia de verdad (recupera ≥ 10 puntos). Casi limpia se lava sin premio; limpia: «¡Ya estaba limpia!».
 - Suciedad visible por debajo de 60 de higiene (manchas en el cuerpo) y, muy sucia, olor y una mosca.
+- **Cacas** (solo visuales, `components/PoopLayer.tsx` y `game/pet/poops.ts`): salen en el suelo junto a la mascota con la higiene por debajo de 55, 35 y 15 (hasta 3). Se recogen tocándolas (lo recogido se recuerda en el dispositivo) y desaparecen con el baño.
 
 ## Dormir (fase 7)
 
 - Apagar la luz del dormitorio la acuesta (solo si su energía es < 90): la habitación se oscurece poco a poco, clip `Dormir` y «Zzz». El estado se guarda en Supabase (`pets.sleeping_since`) y sigue durmiendo con la app cerrada.
-- **Velocidad de la energía (revisada)**: despierta −3,5/h (de 100 a 0 en ~28,5 h); dormida +12,5/h (de 0 a 100 en 8 h) y el resto de necesidades bajan a la mitad. Un día normal (16 h despierta, 8 h dormida) queda equilibrado; los minijuegos gastan 6 cada partida.
+- **Velocidad de la energía (más fácil desde el 18-12-2026)**: despierta −2,5/h (de 100 a 0 en 40 h); dormida +30/h (de 0 a 100 en 3 h 20 min) y el resto de necesidades bajan a la mitad. Los minijuegos gastan 6 cada partida.
 - Se despierta sola al llenarse la energía (cálculo por tramos con la hora del servidor; consolidarlo por partes da lo mismo que de una vez) o al encender la luz.
 - Dormida no come, no se baña, no juega y las caricias no dan recompensa (lo comprueba el servidor).
 
@@ -370,7 +371,7 @@ npx supabase db advisors --remote                # avisos de seguridad y rendimi
 | **Saltos**           | Tocar o espacio para saltar (mantener: más alto); cada vez más rápido  | 10 por segundo + 20 por estrella                    |
 
 - **Sesiones de un solo uso**: `start_minigame` (gasta 6 de energía; dormida o cansada no) abre una sesión; `finish_minigame(p_session_id, p_score)` la cierra. Solo hay una activa por jugador.
-- **El cliente solo envía la puntuación**. El servidor rechaza puntuaciones imposibles para el tiempo jugado (puntos por segundo máximos de cada juego + margen), no premia partidas de menos de 8 s, caduca sesiones abandonadas y calcula las monedas (máximo 40 por partida) y la experiencia (máximo 25), con un **tope diario de 400 monedas y 300 de experiencia** jugando. Además da +6 de felicidad y −0,04 kg. Récord personal en `public.minigame_records`.
+- **El cliente solo envía la puntuación**. El servidor rechaza puntuaciones imposibles para el tiempo jugado (puntos por segundo máximos de cada juego + margen), no premia partidas de menos de 8 s, caduca sesiones abandonadas y calcula las monedas (máximo 50 por partida; un 25 % más por punto desde el 18-12-2026) y la experiencia (máximo 25), con un **tope diario de 500 monedas y 300 de experiencia** jugando. Además da +6 de felicidad y −0,04 kg. Récord personal en `public.minigame_records`.
 - Reglas por juego en `private.minigame_rules` (ajustables con `update`).
 - Mientras se juega, la escena 3D se pausa (ahorra batería).
 
@@ -391,13 +392,14 @@ npx supabase db advisors --remote                # avisos de seguridad y rendimi
 | `20261215100000_minigames.sql`      | Reglas, sesiones y récords de minijuegos                        |
 | `20261216100000_shop.sql`           | Accesorios, decoración, estilos y equipamiento                  |
 | `20261217100000_hardening.sql`      | Endurecimiento tras la revisión de seguridad                    |
+| `20261218100000_easier_balance.sql` | Equilibrio más fácil: energía y monedas de los minijuegos       |
 
 Todas son idempotentes y no destructivas (`if not exists`, `create or replace`, `on conflict do nothing`). Se aplican **en orden** con la CLI (`db push`); no se debe volver a ejecutar a mano un archivo antiguo suelto, porque reinstalaría versiones anteriores de las funciones.
 
 ### Seguridad y límites conocidos
 
 - Revisión independiente del SQL: sin accesos a datos ajenos ni formas de conseguir monedas, experiencia u objetos gratis; la concurrencia (bloqueo de la fila de la mascota) evita gastos dobles e inventarios negativos. Lo que señaló se corrigió en `20261217100000_hardening.sql`: precisión de 8 decimales (antes, escrituras muy seguidas podían «congelar» las necesidades), registro de peticiones acotado a 200 por jugador, equipar lo ya puesto no escribe, dormirse abandona la partida en curso y normalización de nombres.
-- Límites asumidos: la puntuación de los minijuegos la calcula el cliente; el servidor solo puede comprobar que es creíble para el tiempo jugado. Un tramposo con un script puede llegar a los topes, pero no pasar de ellos (40 monedas por partida y 400 al día).
+- Límites asumidos: la puntuación de los minijuegos la calcula el cliente; el servidor solo puede comprobar que es creíble para el tiempo jugado. Un tramposo con un script puede llegar a los topes, pero no pasar de ellos (50 monedas por partida y 500 al día).
 - La idempotencia guarda el resultado de las acciones que se aplican; un rechazo que se reintenta se vuelve a evaluar.
 
 ## Despliegue (GitHub Pages · Deploy from a branch)

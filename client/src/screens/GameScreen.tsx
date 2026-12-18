@@ -3,6 +3,7 @@ import { petEvents } from '../character/petEvents';
 import { CharacterFallback } from '../components/CharacterFallback';
 import { ConnectionBadge } from '../components/ConnectionBadge';
 import { DirtFx } from '../components/DirtFx';
+import { PoopLayer } from '../components/PoopLayer';
 import { ErrorBoundary } from '../components/ErrorBoundary';
 import { HeartsLayer } from '../components/HeartsLayer';
 import { TopHud } from '../components/hud/TopHud';
@@ -135,6 +136,7 @@ export function GameScreen() {
       </div>
       <HeartsLayer />
       <DirtFx />
+      <PoopLayer />
       <SpeechBubble />
       <ParticleLayer />
       <ToastLayer />

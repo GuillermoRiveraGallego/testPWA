@@ -16,6 +16,7 @@ export type SoundName =
   | 'splash'
   | 'bubble'
   | 'sparkle'
+  | 'plop'
   | 'sleep'
   | 'wake'
   | 'jump'
@@ -166,6 +167,10 @@ const SOUNDS: Record<SoundName, (ctx: AudioContext) => void> = {
     [1568, 2093, 2637].forEach((freq, i) =>
       tone(ctx, { freq, start: i * 0.06, duration: 0.25, volume: 0.25 }),
     );
+  },
+  plop: (ctx) => {
+    tone(ctx, { freq: 300, duration: 0.16, volume: 0.5, slide: 90 });
+    hiss(ctx, { start: 0.04, duration: 0.08, freq: 500, q: 2, volume: 0.25 });
   },
   sleep: (ctx) => {
     tone(ctx, { freq: 523, duration: 0.4, volume: 0.35, slide: 392 });
