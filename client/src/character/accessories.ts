@@ -16,12 +16,14 @@ import {
   type Material,
   type Object3D,
 } from 'three';
+import { findBodyLayers } from './rigParts.ts';
 
 /**
  * Accesorios 3D (sombreros, gafas, lazos, collares…) hechos con geometrías sencillas de three.js.
  * No se toca el GLB: cada accesorio es un grupo hijo de `Gatito`, así sigue las animaciones
  * (respirar, saltar, dormir). Se colocan respecto a la superficie REAL del cuerpo y a los nodos de
- * los ojos, y se recolocan cuando cambia la forma del cuerpo (peso).
+ * los ojos, y se recolocan cuando cambia la forma del cuerpo (peso). Si la figura tiene pelo o
+ * barba, cuentan como superficie: el sombrero va sobre el pelo y el collar por fuera de la barba.
  *
  * Ranuras: `head` (cabeza), `face` (gafas) y `neck` (cuello).
  */
@@ -32,7 +34,7 @@ export type Equipment = Partial<Record<AccessorySlot, string>>;
 
 /** Puntos de referencia del cuerpo (espacio de `Gatito`). */
 export interface Anchors {
-  /** Coronilla (vértice más alto del cuerpo). */
+  /** Coronilla (vértice más alto del cuerpo o del pelo). */
   top: Vector3;
   /** Centro de cada ojo, ya desplazado con la forma del cuerpo. */
   eyeRight: Vector3;
@@ -316,6 +318,8 @@ interface Worn {
 export class AccessoryRig {
   private readonly root: Object3D;
   private readonly body?: Mesh;
+  /** Cuerpo y capas pegadas a él (pelo, barba): lo que se mide para colocar los accesorios. */
+  private readonly surfaces: Mesh[];
   private readonly eyes: Object3D[];
   private readonly eyeRadius: number;
   private readonly worn = new Map<AccessorySlot, Worn>();
@@ -325,6 +329,7 @@ export class AccessoryRig {
   constructor(root: Object3D) {
     this.root = root;
     this.body = root.getObjectByName('Cuerpo') as Mesh | undefined;
+    this.surfaces = [...(this.body ? [this.body] : []), ...findBodyLayers(root)];
     this.eyes = ['Ojo_D', 'Ojo_I']
       .map((name) => root.getObjectByName(name))
       .filter(Boolean) as Object3D[];
@@ -441,30 +446,33 @@ export class AccessoryRig {
     this.worn.delete(slot);
   }
 
-  /** Mide el cuerpo con su forma actual (tras el peso). */
+  /** Mide el cuerpo (y su pelo o barba) con su forma actual (tras el peso). */
   private measure(): Anchors {
-    const position = this.body?.geometry.getAttribute('position') as BufferAttribute | undefined;
     const top = new Vector3(0, 1, 0);
     let neckFront = new Vector3(0, NECK_Y, 0.5);
     let neckRadiusX = 0.6;
     let neckRadiusZ = 0.5;
-    if (position) {
+    if (this.surfaces.length) {
       let best = -Infinity;
       let frontZ = -Infinity;
       let maxX = 0;
       let maxZ = 0;
-      for (let i = 0; i < position.count; i++) {
-        const x = position.getX(i);
-        const y = position.getY(i);
-        const z = position.getZ(i);
-        if (y > best && Math.abs(x) < 0.2) {
-          best = y;
-          top.set(x, y, z);
-        }
-        if (Math.abs(y - NECK_Y) < 0.03) {
-          maxX = Math.max(maxX, Math.abs(x));
-          maxZ = Math.max(maxZ, Math.abs(z));
-          if (Math.abs(x) < 0.08 && z > frontZ) frontZ = z;
+      for (const surface of this.surfaces) {
+        const position = surface.geometry.getAttribute('position') as BufferAttribute | undefined;
+        if (!position) continue;
+        for (let i = 0; i < position.count; i++) {
+          const x = position.getX(i);
+          const y = position.getY(i);
+          const z = position.getZ(i);
+          if (y > best && Math.abs(x) < 0.2) {
+            best = y;
+            top.set(x, y, z);
+          }
+          if (Math.abs(y - NECK_Y) < 0.03) {
+            maxX = Math.max(maxX, Math.abs(x));
+            maxZ = Math.max(maxZ, Math.abs(z));
+            if (Math.abs(x) < 0.08 && z > frontZ) frontZ = z;
+          }
         }
       }
       top.x = 0;

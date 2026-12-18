@@ -1,6 +1,8 @@
 import { useState, useSyncExternalStore } from 'react';
 import { sfx } from '../audio/sfx';
 import { useAuth } from '../auth';
+import { CHARACTER_VARIANTS } from '../character/characterAssets';
+import { characterChoice, useCharacterVariant } from '../character/characterChoice';
 import { SoundIcon } from './icons/GameIcons';
 
 /** Nombre visible del jugador. De momento es su correo (todavía no hay perfiles). */
@@ -9,12 +11,13 @@ function displayName(metadata: Record<string, unknown> | undefined, email: strin
   return typeof name === 'string' && name.trim() ? name.trim() : (email ?? 'Jugador');
 }
 
-/** Botón de la cuenta (en la barra superior) con el cierre de sesión. */
+/** Botón de la cuenta (en la barra superior): sonido, figura de la mascota y cierre de sesión. */
 export function AccountMenu() {
   const { user, online, verified, signOut } = useAuth();
   const [open, setOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const muted = useSyncExternalStore(sfx.subscribe, sfx.isMuted);
+  const variant = useCharacterVariant();
 
   const name = user ? displayName(user.user_metadata, user.email) : 'Jugador';
   const initial = name.charAt(0).toUpperCase();
@@ -84,11 +87,48 @@ export function AccountMenu() {
                 />
               </span>
             </button>
+            <div className="mt-4">
+              <p id="account-figure" className="font-rounded mb-2 text-xs font-bold text-stone-500">
+                Figura
+              </p>
+              <div
+                role="radiogroup"
+                aria-labelledby="account-figure"
+                className="grid grid-cols-2 gap-2"
+              >
+                {CHARACTER_VARIANTS.map((option) => {
+                  const selected = option.id === variant.id;
+                  return (
+                    <button
+                      key={option.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      onClick={() => {
+                        if (selected) return;
+                        characterChoice.set(option.id);
+                        sfx.play('tap');
+                      }}
+                      className={`font-rounded flex flex-col items-center gap-1 rounded-2xl px-2 pt-2 pb-1.5 text-sm font-bold transition active:scale-[0.97] ${selected ? 'bg-[#F1ECFF] text-[#6B4FD0] ring-2 ring-[#8C6DF0]' : 'bg-stone-100 text-stone-700'}`}
+                    >
+                      <img
+                        src={option.imageUrl}
+                        alt=""
+                        draggable={false}
+                        decoding="async"
+                        className="pointer-events-none size-12 object-contain"
+                      />
+                      {option.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
             <button
               type="button"
               onClick={() => void handleSignOut()}
               disabled={signingOut}
-              className="font-rounded mt-2 h-11 w-full rounded-2xl bg-stone-800 text-sm font-bold text-white shadow-[0_4px_0_#1c1917] transition active:translate-y-0.5 active:shadow-[0_2px_0_#1c1917] disabled:opacity-60"
+              className="font-rounded mt-4 h-11 w-full rounded-2xl bg-stone-800 text-sm font-bold text-white shadow-[0_4px_0_#1c1917] transition active:translate-y-0.5 active:shadow-[0_2px_0_#1c1917] disabled:opacity-60"
             >
               {signingOut ? 'Cerrando sesión…' : 'Cerrar sesión'}
             </button>

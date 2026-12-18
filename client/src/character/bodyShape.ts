@@ -1,15 +1,19 @@
 import { BufferAttribute, Vector3, type BufferGeometry, type Mesh, type Object3D } from 'three';
+import { findBodyLayers, localCenter, SURFACE_PARTS } from './rigParts.ts';
 
 /**
- * Peso visible: ensancha o estrecha SOLO la malla del cuerpo (`Cuerpo`) y desplaza ojos, orejas,
- * boca y bigotes para que sigan sobre la superficie, sin deformarlos.
+ * Peso visible: ensancha o estrecha el cuerpo (`Cuerpo`) y las capas pegadas a él (pelo y barba,
+ * si la figura las tiene) y desplaza ojos, orejas, cejas, pendiente, boca y bigotes para que sigan
+ * sobre la superficie, sin deformarlos.
  *
- * - El GLB no se modifica: se trabaja sobre una copia de la geometría del cuerpo y de los bigotes,
- *   y al desmontar se restaura todo.
+ * - El GLB no se modifica: se trabaja sobre copias de las geometrías, y al desmontar se restaura
+ *   todo.
  * - El cuerpo se ensancha en horizontal (X y Z) con un perfil por alturas: mucho en la tripa,
- *   poco en la cabeza y algo menos en los pies, así sigue apoyado en el suelo.
+ *   poco en la cabeza y algo menos en los pies, así sigue apoyado en el suelo. Pelo y barba usan el
+ *   mismo campo de deformación (mismas alturas que el cuerpo), así siguen pegados a él.
  * - Las animaciones del GLB siguen funcionando: `Gatito` (escala) es el padre de todo y los nodos
- *   que se desplazan (ojos, orejas) solo tienen animada la rotación o la escala, no la posición.
+ *   que se desplazan (ojos, orejas, cejas) solo tienen animada la rotación o la escala, no la
+ *   posición (las cejas animan su malla hija).
  */
 
 /** Ensanchamiento máximo de la tripa con el peso máximo, y estrechamiento con el mínimo. */
@@ -38,49 +42,68 @@ interface SideGeometry {
   sides: { sign: number; dir: Vector3; radius: number; height: number }[];
 }
 
+/** Malla que se deforma con el peso (cuerpo, pelo, barba), sobre una copia de su geometría. */
+interface Layer {
+  mesh: Mesh;
+  original: BufferGeometry;
+  geometry: BufferGeometry;
+  rest: Float32Array;
+  restNormals?: Float32Array;
+}
+
+const copyAttribute = (attribute: { count: number; getComponent(i: number, c: number): number }) =>
+  Float32Array.from({ length: attribute.count * 3 }, (_, i) =>
+    attribute.getComponent(Math.floor(i / 3), i % 3),
+  );
+
+function prepareLayer(mesh: Mesh): Layer | undefined {
+  const position = mesh.geometry.getAttribute('position');
+  if (!position) return undefined;
+  const original = mesh.geometry;
+  const geometry = original.clone();
+  mesh.geometry = geometry;
+  const normal = geometry.getAttribute('normal');
+  return {
+    mesh,
+    original,
+    geometry,
+    rest: copyAttribute(position),
+    restNormals: normal ? copyAttribute(normal) : undefined,
+  };
+}
+
 export class BodyShape {
-  private readonly body?: Mesh;
-  private readonly originalGeometry?: BufferGeometry;
-  private readonly geometry?: BufferGeometry;
-  private readonly restPositions?: Float32Array;
-  private readonly restNormals?: Float32Array;
+  /** El cuerpo (primera capa): de él salen las alturas y la superficie. */
+  private readonly body?: Layer;
+  private readonly layers: Layer[] = [];
   private readonly height: number = 1;
   private readonly parts: Part[] = [];
   private readonly whiskers?: SideGeometry;
   private current = 0;
 
   constructor(root: Object3D) {
-    const body = root.getObjectByName('Cuerpo') as Mesh | undefined;
-    const position = body?.geometry.getAttribute('position');
-    if (!body || !position) return;
+    const bodyMesh = root.getObjectByName('Cuerpo') as Mesh | undefined;
+    const body = bodyMesh?.isMesh ? prepareLayer(bodyMesh) : undefined;
+    if (!body) return;
 
     this.body = body;
-    this.originalGeometry = body.geometry;
-    this.geometry = body.geometry.clone();
-    body.geometry = this.geometry;
-    this.restPositions = Float32Array.from({ length: position.count * 3 }, (_, i) =>
-      position.getComponent(Math.floor(i / 3), i % 3),
-    );
-    const normal = this.geometry.getAttribute('normal');
-    this.restNormals = normal
-      ? Float32Array.from({ length: normal.count * 3 }, (_, i) =>
-          normal.getComponent(Math.floor(i / 3), i % 3),
-        )
-      : undefined;
-    this.geometry.computeBoundingBox();
-    this.height = Math.max(this.geometry.boundingBox?.max.y ?? 1, 0.001);
+    this.layers.push(body);
+    body.geometry.computeBoundingBox();
+    this.height = Math.max(body.geometry.boundingBox?.max.y ?? 1, 0.001);
+    for (const mesh of findBodyLayers(root)) {
+      const layer = prepareLayer(mesh);
+      if (layer) this.layers.push(layer);
+    }
 
     // Piezas que se desplazan con la superficie (en el espacio de `Gatito`).
-    for (const name of ['Ojo_D', 'Ojo_I', 'Oreja_D', 'Oreja_I']) {
+    for (const name of SURFACE_PARTS) {
       const node = root.getObjectByName(name);
       if (node) this.addPart(node, node.position.clone());
     }
-    const mouth = root.getObjectByName('Boca') as Mesh | undefined;
-    if (mouth?.isMesh) {
-      mouth.geometry.computeBoundingBox();
-      const center = mouth.geometry.boundingBox?.getCenter(new Vector3());
-      if (center) this.addPart(mouth, center);
-    }
+    // La boca puede ser una malla o un grupo (varios materiales): se usa el centro de todo.
+    const mouth = root.getObjectByName('Boca');
+    const center = mouth ? localCenter(mouth) : null;
+    if (mouth && center) this.addPart(mouth, center.applyMatrix4(mouth.matrix));
     const whiskers = root.getObjectByName('Bigotes') as Mesh | undefined;
     if (whiskers?.isMesh) this.whiskers = this.prepareWhiskers(whiskers);
   }
@@ -88,31 +111,11 @@ export class BodyShape {
   /** Forma de -1 (delgada) a 1 (muy gordita). */
   setShape(shape: number) {
     const value = Math.min(1, Math.max(-1, Number.isFinite(shape) ? shape : 0));
-    if (Math.abs(value - this.current) < 0.001 || !this.geometry || !this.restPositions) return;
+    if (Math.abs(value - this.current) < 0.001 || !this.body) return;
     this.current = value;
     const k = value >= 0 ? value * FAT_GAIN : value * THIN_LOSS;
 
-    const position = this.geometry.getAttribute('position') as BufferAttribute;
-    const normal = this.geometry.getAttribute('normal') as BufferAttribute | undefined;
-    const rest = this.restPositions;
-    const restNormals = this.restNormals;
-    for (let i = 0; i < position.count; i++) {
-      const y = rest[i * 3 + 1];
-      const s = 1 + k * this.profile(y);
-      position.setXYZ(i, rest[i * 3] * s, y, rest[i * 3 + 2] * s);
-      if (normal && restNormals) {
-        // Normales de un escalado horizontal (inversa transpuesta), normalizadas.
-        const nx = restNormals[i * 3] / s;
-        const ny = restNormals[i * 3 + 1];
-        const nz = restNormals[i * 3 + 2] / s;
-        const length = Math.hypot(nx, ny, nz) || 1;
-        normal.setXYZ(i, nx / length, ny / length, nz / length);
-      }
-    }
-    position.needsUpdate = true;
-    if (normal) normal.needsUpdate = true;
-    this.geometry.computeBoundingSphere();
-    this.geometry.computeBoundingBox();
+    for (const layer of this.layers) this.deform(layer, k);
 
     for (const part of this.parts) {
       const offset = part.radius * k * this.profile(part.height);
@@ -141,9 +144,9 @@ export class BodyShape {
 
   /** Deja el modelo como estaba. */
   dispose() {
-    if (this.body && this.originalGeometry) {
-      this.body.geometry = this.originalGeometry;
-      this.geometry?.dispose();
+    for (const layer of this.layers) {
+      layer.mesh.geometry = layer.original;
+      layer.geometry.dispose();
     }
     for (const part of this.parts) part.node.position.copy(part.rest);
     if (this.whiskers) {
@@ -162,9 +165,36 @@ export class BodyShape {
     return (0.3 + 0.7 * belly) * feet;
   }
 
+  /**
+   * Ensancha una capa: escala horizontal por alturas (las del cuerpo), con sus normales. El campo
+   * es el mismo para todas las capas, así el pelo y la barba siguen pegados al cuerpo.
+   */
+  private deform(layer: Layer, k: number) {
+    const position = layer.geometry.getAttribute('position') as BufferAttribute;
+    const normal = layer.geometry.getAttribute('normal') as BufferAttribute | undefined;
+    const { rest, restNormals } = layer;
+    for (let i = 0; i < position.count; i++) {
+      const y = rest[i * 3 + 1];
+      const s = 1 + k * this.profile(y);
+      position.setXYZ(i, rest[i * 3] * s, y, rest[i * 3 + 2] * s);
+      if (normal && restNormals) {
+        // Normales de un escalado horizontal (inversa transpuesta), normalizadas.
+        const nx = restNormals[i * 3] / s;
+        const ny = restNormals[i * 3 + 1];
+        const nz = restNormals[i * 3 + 2] / s;
+        const length = Math.hypot(nx, ny, nz) || 1;
+        normal.setXYZ(i, nx / length, ny / length, nz / length);
+      }
+    }
+    position.needsUpdate = true;
+    if (normal) normal.needsUpdate = true;
+    layer.geometry.computeBoundingSphere();
+    layer.geometry.computeBoundingBox();
+  }
+
   /** Distancia horizontal del eje a la superficie del cuerpo, a una altura y en una dirección. */
   private surfaceRadius(y: number, dir: Vector3): number | null {
-    const rest = this.restPositions;
+    const rest = this.body?.rest;
     if (!rest) return null;
     let best = -Infinity;
     for (let i = 0; i < rest.length; i += 3) {

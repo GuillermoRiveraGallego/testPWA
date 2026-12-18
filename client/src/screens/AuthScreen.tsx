@@ -8,7 +8,7 @@ import {
   validatePassword,
   validatePasswordConfirmation,
 } from '../auth';
-import { CHARACTER_IMAGE_URL } from '../character/characterAssets';
+import { useCharacterVariant } from '../character/characterChoice';
 import { APP_NAME } from '../config/app';
 import { AppShell } from '../components/AppShell';
 import { PasswordField } from '../components/PasswordField';
@@ -27,6 +27,7 @@ const COPY: Record<Mode, { subtitle: string; submit: string; pending: string }> 
 
 /** Pantalla de acceso: iniciar sesión o crear cuenta con correo y contraseña. */
 export function AuthScreen() {
+  const characterImage = useCharacterVariant().imageUrl;
   const { signIn, signUp, online, notice } = useAuth();
   const [mode, setMode] = useState<Mode>('sign-in');
   const [email, setEmail] = useState('');
@@ -82,7 +83,7 @@ export function AuthScreen() {
         <div className="mx-auto flex min-h-full w-full max-w-sm flex-col justify-center px-5 py-6 text-stone-800">
           <header className="flex flex-col items-center text-center">
             <img
-              src={CHARACTER_IMAGE_URL}
+              src={characterImage}
               alt=""
               draggable={false}
               decoding="async"

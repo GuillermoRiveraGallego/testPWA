@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { useAuth } from '../auth';
-import { CHARACTER_IMAGE_URL } from '../character/characterAssets';
+import { useCharacterVariant } from '../character/characterChoice';
 import { AppShell } from '../components/AppShell';
 import { TextField } from '../components/TextField';
 import { PET_NAME_MAX_LENGTH, validatePetName } from '../game/pet/petName';
@@ -10,6 +10,7 @@ const SUGGESTIONS = ['Michi', 'Pelusa', 'Bigotes', 'Mysti', 'Nube'];
 
 /** Primera entrada: el jugador adopta a su mascota y elige su nombre. */
 export function PetNamingScreen() {
+  const characterImage = useCharacterVariant().imageUrl;
   const store = usePetStore();
   const { creating } = usePetState();
   const { online } = useAuth();
@@ -39,7 +40,7 @@ export function PetNamingScreen() {
         <div className="mx-auto flex min-h-full w-full max-w-sm flex-col justify-center px-5 py-6 text-stone-800">
           <header className="flex flex-col items-center text-center">
             <img
-              src={CHARACTER_IMAGE_URL}
+              src={characterImage}
               alt=""
               draggable={false}
               decoding="async"

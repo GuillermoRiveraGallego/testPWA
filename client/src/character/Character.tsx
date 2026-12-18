@@ -6,6 +6,7 @@ import { DirtSystem, FoamSystem } from './bathFx';
 import { BodyShape } from './bodyShape';
 import { PetAnimator } from './PetAnimator';
 import { petEvents } from './petEvents';
+import { findBodyLayers } from './rigParts';
 import type { CharacterModel } from './useCharacterModel';
 
 /** FPS en reposo (respirar, parpadear) y mientras se interactúa o hay movimiento rápido. */
@@ -80,13 +81,14 @@ export function Character({ model }: { model: CharacterModel }) {
     const zone = zoneRef.current;
     const baseShadow = shadow ? shadow.scale.clone() : null;
     const baseZone = zone ? zone.scale.clone() : null;
-    // Baño: espuma y suciedad sobre el cuerpo.
+    // Baño: espuma y suciedad sobre el cuerpo (y sobre el pelo y la barba, si los tiene).
     const bodyMesh = model.scene.getObjectByName('Cuerpo') as Mesh | undefined;
     const root = model.scene.getObjectByName('Gatito') ?? model.scene;
+    const layers = findBodyLayers(root);
     const fx = bodyMesh
       ? {
-          foam: new FoamSystem(root, bodyMesh),
-          dirt: new DirtSystem(root, bodyMesh),
+          foam: new FoamSystem(root, bodyMesh, layers),
+          dirt: new DirtSystem(root, bodyMesh, layers),
           // Accesorios (sombreros, gafas, collares…) sobre los nodos del personaje.
           rig: new AccessoryRig(root),
         }

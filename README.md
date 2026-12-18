@@ -47,7 +47,7 @@ Para probar el service worker y el modo offline usa `pnpm build && pnpm preview`
 client/                          Código fuente de la app (raíz de Vite)
   index.html
   public/
-    assets/character/            Recursos del personaje: personaje.glb (3D) y personaje.png (respaldo 2D)
+    assets/character/            Figuras: personaje.glb/.png (gatito) y barbudo.glb/.webp (3D y respaldo 2D)
     icons/                       Iconos PWA y apple-touch-icon (generados con `pnpm icons`)
     favicon.png
   src/
@@ -112,11 +112,14 @@ El código fuente está en `client/` para que el build publicado en la raíz no 
 - **Sombra suave**: textura de degradado generada en memoria, sobre el suelo; se encoge y aclara al saltar.
 - **Batería**: `frameloop="demand"`; el personaje pide fotogramas a **30 FPS en reposo** y **60 FPS** mientras se interactúa (y nada con la app en segundo plano). `dpr` limitado a 2, sin shadow maps.
 - **Suelo de la habitación**: la escena publica la posición de los pies y el tamaño de la mascota como variables CSS (`--floor-y`, `--pet-h`) y los fondos se colocan respecto a ellas, sin re-renderizar React.
-- **Respaldo**: si WebGL no está disponible o el GLB falla al cargar, se muestra `personaje.png`.
+- **Respaldo**: si WebGL no está disponible o el GLB falla al cargar, se muestra la imagen 2D de la figura elegida.
+- **Figuras**: el jugador elige entre el gatito y el barbudo en el menú de la cuenta (se guarda en el dispositivo, `character/characterChoice.ts`). Las figuras están en `character/characterAssets.ts`; la elegida se carga primero y las demás se precargan después, así que cambiar es inmediato.
 
 ### Vida de la mascota (`character/PetAnimator.ts`)
 
 El GLB no tiene huesos: el rig son nodos con pivote (`Gatito`, `Oreja_D/I`, `Iris_D/I`, `Pupila_D/I`, `Parpado_D/I`) y la boca tiene morph targets (`Abierta`, `O`, `Triste`). El modelo no se modifica: solo se mueven esos nodos.
+
+**Contrato para una figura nueva**: la app busca las piezas por su nombre exacto, no por su aspecto. Toda figura necesita `Gatito` (raíz, origen en el suelo), `Cuerpo` (una malla, un material, transformaciones aplicadas), `Ojo_D/I` > `Ojo_blanco_D/I`, `Iris_D/I` > `Pupila_D/I`, `Parpado_D/I_eje` > `Parpado_D/I` (rotación X: 0 abierto, +126° cerrado), `Boca` con los tres morphs y los clips `Respirar`, `Parpadeo`, `Mirar_alrededor`, `Comer`, `Feliz`, `Triste`, `Sorpresa`, `Dormir` y `Orejas`. Son opcionales `Oreja_D/I`, `Bigotes`, `Pelo`, `Barba`, `Ceja_D/I` (animadas en `Ceja_D/I_malla`) y `Pendiente`. `_D` es el lado +X.
 
 | Comportamiento                             | Cómo                                                                                                            |
 | ------------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
@@ -135,9 +138,9 @@ Cada fotograma se restaura lo que escribió el mixer en el fotograma anterior an
 
 **Comer** (clip `Comer`, dos veces), **negar con la cabeza** (no quiere comer, no tiene sueño), **boca que se abre** al acercarle comida, **cara de gusto** al enjabonarla y **dormir** (clip `Dormir`, respiración lenta, sin parpadeos ni miradas; al despertar mueve las orejas). El clip `Sorpresa` queda libre.
 
-**Peso visible** (`character/bodyShape.ts`): solo se deforma la malla `Cuerpo` (copia de su geometría, por vértices y con un perfil que engorda sobre todo la tripa). Ojos, orejas, boca y bigotes no se deforman: se desplazan con la superficie. La sombra y la zona táctil se ensanchan con ella.
+**Peso visible** (`character/bodyShape.ts`): se deforma la malla `Cuerpo` (copia de su geometría, por vértices y con un perfil que engorda sobre todo la tripa) y, con el mismo perfil, el pelo y la barba si los hay. Ojos, orejas, cejas, pendiente, boca y bigotes no se deforman: se desplazan con la superficie. La sombra y la zona táctil se ensanchan con ella.
 
-**Accesorios 3D** (`character/accessories.ts`): sombreros, coronas, lazos, gafas, pajarita, collar y bufanda con geometrías de three.js, hijos de `Gatito` (siguen las animaciones) y colocados respecto a la coronilla, los nodos `Ojo_D/I` y el contorno real del cuerpo; se recolocan al cambiar el peso.
+**Accesorios 3D** (`character/accessories.ts`): sombreros, coronas, lazos, gafas, pajarita, collar y bufanda con geometrías de three.js, hijos de `Gatito` (siguen las animaciones) y colocados respecto a la coronilla (sobre el pelo, si lo hay), los nodos `Ojo_D/I` y el contorno real del cuerpo (por fuera de la barba); se recolocan al cambiar el peso.
 
 ### Interfaz del juego
 
@@ -440,6 +443,6 @@ Detalles:
 
 ## Notas
 
-- El modelo `personaje.glb` (~85 KB) tiene la geometría comprimida con **Draco** e incluye animaciones (respirar, parpadear, comer, emociones…) que todavía no se reproducen. Si lo vuelves a exportar, sustitúyelo en `client/public/assets/character/` (no en `assets/` de la raíz, que es el build publicado) y ejecuta `pnpm run deploy`.
+- Los modelos `personaje.glb` (~85 KB) y `barbudo.glb` (~76 KB) tienen la geometría comprimida con **Draco** e incluyen sus animaciones (respirar, parpadear, comer, emociones…). Si vuelves a exportar uno, sustitúyelo en `client/public/assets/character/` (no en `assets/` de la raíz, que es el build publicado) y ejecuta `pnpm run deploy`.
 - El decodificador Draco no se versiona: `scripts/copy-draco.mjs` lo copia desde `three` a `client/public/draco/` antes de cada `pnpm dev` y `pnpm build`. Se sirve desde la propia app y se precachea, así que funciona offline y no depende del CDN externo que usa Drei por defecto.
 - La web es estática (GitHub Pages); el backend será Supabase (ver sección Supabase).

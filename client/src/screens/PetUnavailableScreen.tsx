@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useAuth } from '../auth';
-import { CHARACTER_IMAGE_URL } from '../character/characterAssets';
+import { useCharacterVariant } from '../character/characterChoice';
 import { AppShell } from '../components/AppShell';
 
 interface PetUnavailableScreenProps {
@@ -18,6 +18,7 @@ export function PetUnavailableScreen({
   onRetry,
   retrying = false,
 }: PetUnavailableScreenProps) {
+  const characterImage = useCharacterVariant().imageUrl;
   const { signOut, online } = useAuth();
   const [signingOut, setSigningOut] = useState(false);
 
@@ -28,7 +29,7 @@ export function PetUnavailableScreen({
         className="flex h-full flex-col items-center justify-center px-6 text-center text-stone-800"
       >
         <img
-          src={CHARACTER_IMAGE_URL}
+          src={characterImage}
           alt=""
           draggable={false}
           className="pointer-events-none h-[clamp(6rem,22vh,11rem)] w-auto object-contain opacity-80 grayscale-[35%]"

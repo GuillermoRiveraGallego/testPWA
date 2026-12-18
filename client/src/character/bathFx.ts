@@ -3,6 +3,7 @@ import {
   Matrix4,
   MeshStandardMaterial,
   Quaternion,
+  Ray,
   Raycaster,
   SphereGeometry,
   Vector2,
@@ -16,8 +17,9 @@ import {
 /**
  * Efectos del baño sobre el cuerpo de la mascota (sin tocar el GLB):
  * - Espuma: bolitas blancas que aparecen donde se frota el jabón (sobre la superficie real del
- *   cuerpo, con raycasting) y desaparecen bajo el agua de la ducha.
- * - Suciedad: manchas que aparecen al bajar la higiene y se tapan con la espuma.
+ *   cuerpo, o del pelo y la barba si los tiene, con raycasting) y desaparecen bajo el agua.
+ * - Suciedad: manchas que aparecen al bajar la higiene y se tapan con la espuma. No se ponen en
+ *   zonas del cuerpo tapadas por el pelo o la barba.
  * Ambas son hijas de `Gatito`, así se mueven con las animaciones (respirar, saltar…).
  */
 
@@ -25,6 +27,8 @@ const MAX_FOAM = 64;
 const FOAM_GROW_SECONDS = 0.25;
 const FOAM_POP_SECONDS = 0.3;
 const UP = new Vector3(0, 1, 0);
+/** Distancia máxima (unidades del modelo) del cuerpo al pelo o la barba que lo tapan. */
+const COVER_DISTANCE = 0.15;
 
 interface Blob {
   position: Vector3;
@@ -40,7 +44,8 @@ export class FoamSystem {
   readonly mesh: InstancedMesh;
   private readonly blobs: Blob[] = [];
   private readonly root: Object3D;
-  private readonly body: Mesh;
+  /** Cuerpo y capas pegadas a él (pelo, barba): donde se puede enjabonar. */
+  private readonly surfaces: Mesh[];
   private readonly raycaster = new Raycaster();
   private readonly ndc = new Vector2();
   private readonly matrix = new Matrix4();
@@ -49,9 +54,9 @@ export class FoamSystem {
   private readonly tmp = new Vector3();
   private animating = false;
 
-  constructor(root: Object3D, body: Mesh) {
+  constructor(root: Object3D, body: Mesh, layers: Mesh[] = []) {
     this.root = root;
-    this.body = body;
+    this.surfaces = [body, ...layers];
     const material = new MeshStandardMaterial({
       color: '#ffffff',
       roughness: 0.5,
@@ -75,14 +80,14 @@ export class FoamSystem {
     return this.animating;
   }
 
-  /** Frota en un punto de la pantalla: añade espuma si cae sobre el cuerpo. */
+  /** Frota en un punto de la pantalla: añade espuma si cae sobre el cuerpo (o su pelo o barba). */
   soapAt(x: number, y: number, camera: Camera, canvas: DOMRect, now: number): boolean {
     this.ndc.set(
       ((x - canvas.left) / canvas.width) * 2 - 1,
       -(((y - canvas.top) / canvas.height) * 2 - 1),
     );
     this.raycaster.setFromCamera(this.ndc, camera);
-    const hit = this.raycaster.intersectObject(this.body, false)[0];
+    const hit = this.raycaster.intersectObjects(this.surfaces, false)[0];
     if (!hit?.face) return false;
     const position = this.root.worldToLocal(hit.point.clone());
     const normal = hit.face.normal.clone().normalize();
@@ -170,6 +175,8 @@ export class DirtSystem {
   readonly mesh: InstancedMesh;
   private readonly root: Object3D;
   private readonly body: Mesh;
+  /** Pelo y barba: las manchas no se ponen debajo. */
+  private readonly covers: Mesh[];
   private readonly spots: { index: number; size: number; threshold: number }[] = [];
   private readonly material: MeshStandardMaterial;
   private amount = 0;
@@ -180,9 +187,10 @@ export class DirtSystem {
   private readonly normal = new Vector3();
   private readonly scale = new Vector3();
 
-  constructor(root: Object3D, body: Mesh) {
+  constructor(root: Object3D, body: Mesh, covers: Mesh[] = []) {
     this.root = root;
     this.body = body;
+    this.covers = covers;
     this.material = new MeshStandardMaterial({
       color: '#6B4A2E',
       roughness: 1,
@@ -242,9 +250,13 @@ export class DirtSystem {
     this.relayout();
   }
 
-  /** Vértices del cuerpo para las manchas: por delante y los lados, sin tocar ojos ni boca. */
+  /**
+   * Vértices del cuerpo para las manchas: por delante y los lados, sin tocar ojos ni boca ni
+   * quedar tapados por el pelo o la barba.
+   */
   private pickSpots() {
     const position = this.body.geometry.getAttribute('position') as BufferAttribute | undefined;
+    const normal = this.body.geometry.getAttribute('normal') as BufferAttribute | undefined;
     if (!position) return;
     // Generador determinista: las manchas salen siempre en los mismos sitios.
     let seed = 20261213;
@@ -265,6 +277,8 @@ export class DirtSystem {
       const index = candidates[Math.floor(random() * candidates.length)];
       const point = new Vector3().fromBufferAttribute(position, index);
       if (chosen.some((spot) => spot.point.distanceTo(point) < 0.2)) continue;
+      if (normal && this.isCovered(point, new Vector3().fromBufferAttribute(normal, index)))
+        continue;
       chosen.push({ index, point });
     }
     chosen.forEach((spot, i) =>
@@ -274,5 +288,32 @@ export class DirtSystem {
         threshold: (i / chosen.length) * 0.6,
       }),
     );
+  }
+
+  /** ¿Hay pelo o barba justo encima de este punto del cuerpo (en la dirección de su normal)? */
+  private isCovered(point: Vector3, normal: Vector3): boolean {
+    if (!this.covers.length || normal.lengthSq() === 0) return false;
+    const ray = new Ray(point.clone().addScaledVector(normal.normalize(), 0.002), normal);
+    const a = new Vector3();
+    const b = new Vector3();
+    const c = new Vector3();
+    const hit = new Vector3();
+    for (const cover of this.covers) {
+      const position = cover.geometry.getAttribute('position') as BufferAttribute | undefined;
+      if (!position) continue;
+      const index = cover.geometry.getIndex();
+      const count = index ? index.count : position.count;
+      for (let i = 0; i + 2 < count; i += 3) {
+        a.fromBufferAttribute(position, index ? index.getX(i) : i);
+        b.fromBufferAttribute(position, index ? index.getX(i + 1) : i + 1);
+        c.fromBufferAttribute(position, index ? index.getX(i + 2) : i + 2);
+        if (
+          ray.intersectTriangle(a, b, c, false, hit) &&
+          hit.distanceTo(ray.origin) < COVER_DISTANCE
+        )
+          return true;
+      }
+    }
+    return false;
   }
 }

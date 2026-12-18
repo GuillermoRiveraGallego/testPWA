@@ -14,12 +14,13 @@ import {
 } from 'three';
 import type { PetMood } from '../game/pet/petTypes';
 import { petPose } from './petPose';
+import { localCenter } from './rigParts';
 
 /**
  * «Vida» de la mascota: combina los clips del GLB con capas procedurales.
  *
- * Rig del GLB (sin huesos; nodos con pivote):
- * - `Gatito` (escala) · `Oreja_D/I` (rotación) · `Iris_D/I` (rotación: mirada)
+ * Rig del GLB (sin huesos; nodos con pivote), común a todas las figuras (`characterAssets.ts`):
+ * - `Gatito` (escala) · `Oreja_D/I` (rotación; opcionales) · `Iris_D/I` (rotación: mirada)
  * - `Pupila_D/I` (escala) · `Parpado_D/I` (rotación X: 0 = abierto, ~126° = cerrado)
  * - `Boca`: morph targets `Abierta`, `O`, `Triste`
  *
@@ -247,11 +248,8 @@ export class PetAnimator {
         this.mouth.push({ mesh, open, sad: mesh.morphTargetDictionary?.Triste });
       }
     });
-    const mouthMesh = mouthNode as Mesh | undefined;
-    if (mouthMesh?.isMesh) {
-      mouthMesh.geometry.computeBoundingBox();
-      mouthMesh.geometry.boundingBox?.getCenter(this.mouthAnchor);
-    }
+    // Centro de la boca (malla o grupo de mallas, según cuántos materiales tenga).
+    if (mouthNode) localCenter(mouthNode, this.mouthAnchor);
     this.rest = [...this.irises, ...this.lids, ...this.ears].map((node) => ({
       node,
       quaternion: node.quaternion.clone(),

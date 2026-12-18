@@ -1,11 +1,12 @@
-import { CHARACTER_IMAGE_URL } from '../character/characterAssets';
+import { useCharacterVariant } from '../character/characterChoice';
 
 /** Imagen 2D del personaje, para cuando WebGL no está disponible o el modelo 3D no carga. */
 export function CharacterFallback() {
+  const characterImage = useCharacterVariant().imageUrl;
   return (
     <div className="absolute inset-0 flex items-center justify-center">
       <img
-        src={CHARACTER_IMAGE_URL}
+        src={characterImage}
         alt="Mascota"
         draggable={false}
         decoding="async"
